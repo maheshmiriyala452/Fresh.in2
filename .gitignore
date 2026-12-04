@@ -1,0 +1,46 @@
+node_modules/
+**/node_modules/
+.expo/
+**/.expo/
+dist/
+**/dist/
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+**/!.env.example
+.vercel/
+**/.vercel/
+*.log
+
+# Generated test files
+__pycache__/
+*.pyc
+chrome_price_sync_admin/
+chrome_sync_admin/
+chrome_sync_cust/
+
+# Generated screenshots and comparisons
+comparison*.png
+crop_*.png
+diff_*.png
+render_*.png
+tile_*.png
+slice_*.png
+phase2_*.png
+test_*.png
+direct_comparison_*.png
+final_comparison.png
+header_full.png
+ref_*.png
+bnav_explore.png
+card1_cart_btn.png
+test_results.json
+
+
+# Local database file
+server/fresh_catalog.db
+
+# Local database file
+server/fresh_catalog.db
