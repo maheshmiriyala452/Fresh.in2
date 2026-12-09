@@ -1,12 +1,65 @@
-import React, { useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { Menu, Sun, Moon, Bell, CheckCircle2, Info } from 'lucide-react';
+import React, { useState, Component } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Menu, Sun, Moon, Bell, CheckCircle2, Info, ArrowLeft, AlertTriangle } from 'lucide-react';
 import Sidebar, { ADMIN_NAV_ITEMS } from './Sidebar';
 import ConfirmDialog from '../common/ConfirmDialog';
 import { useAdmin } from '../../context/AdminContext';
 
+class AdminRouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'An unexpected rendering error occurred on this page.',
+    };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl bg-white dark:bg-[#132016] border border-rose-200 dark:border-rose-900 p-6 shadow-card text-center space-y-3">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white">
+            Unable to Render Page Section
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+            {this.state.message}
+          </p>
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                this.props.onRecoverDashboard?.();
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0d3c0e] text-[#d2fb64] text-xs font-bold hover:opacity-95"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function AdminLayout({ children }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
@@ -101,7 +154,41 @@ export default function AdminLayout({ children }) {
 
         {/* Main Content Canvas */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-7xl mx-auto space-y-6">{children}</div>
+          <div className="max-w-7xl mx-auto space-y-6">
+            {!location.pathname.startsWith('/dashboard') && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/dashboard')}
+                    className="font-semibold text-[#1b7a22] dark:text-[#d2fb64] hover:underline"
+                  >
+                    Dashboard
+                  </button>
+                  <span>/</span>
+                  <span className="font-semibold text-[#0d3c0e] dark:text-white">
+                    {currentNav.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard')}
+                  aria-label="Back to Dashboard"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#132016] border border-[#dce8da] dark:border-[#273d2c] text-[#0d3c0e] dark:text-[#d2fb64] font-bold hover:bg-[#eaf5e6] dark:hover:bg-[#192b1d] transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to Dashboard
+                </button>
+              </div>
+            )}
+
+            <AdminRouteErrorBoundary
+              resetKey={location.pathname}
+              onRecoverDashboard={() => navigate('/dashboard')}
+            >
+              {children}
+            </AdminRouteErrorBoundary>
+          </div>
         </main>
       </div>
 
