@@ -1,25 +1,43 @@
+
+
+# Dependencies
 node_modules/
 **/node_modules/
+
+# Expo
 .expo/
 **/.expo/
+
+# Build output
 dist/
 **/dist/
+
+# Environment files and secrets
 .env
 **/.env
 .env.*
 **/.env.*
 !.env.example
-**/!.env.example
+!**/.env.example
+
+# Vercel
 .vercel/
 **/.vercel/
+
+# Logs
 *.log
 
-# Generated test files
+# Python generated files
 __pycache__/
 *.pyc
-chrome_price_sync_admin/
-chrome_sync_admin/
-chrome_sync_cust/
+
+# Generated Chrome testing folders
+/chrome_price_sync_admin/
+/chrome_sync_admin/
+/chrome_sync_cust/
+/chrome_admin_no_dummy/
+/chrome_forgot_pw_e2e/
+/chrome_reset_link_e2e/
 
 # Generated screenshots and comparisons
 comparison*.png
@@ -38,9 +56,5 @@ bnav_explore.png
 card1_cart_btn.png
 test_results.json
 
-
-# Local database file
-server/fresh_catalog.db
-
-# Local database file
+# Local database
 server/fresh_catalog.db
