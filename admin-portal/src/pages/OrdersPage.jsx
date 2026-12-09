@@ -10,12 +10,14 @@ import { ORDER_STATUS_FILTERS } from '../services/orderService';
 const EDITABLE_STATUSES = ORDER_STATUS_FILTERS.filter((s) => s !== 'All Orders');
 
 export default function OrdersPage() {
-  const { orders, updateOrderStatus } = useAdmin();
+  const { orders, domainStatus, refreshBackendData, updateOrderStatus } = useAdmin();
+  const ordersStatus = domainStatus.orders;
 
   const [statusFilter, setStatusFilter] = useState('All Orders');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const pageSize = 6;
 
   const filteredOrders = useMemo(() => {
@@ -23,7 +25,7 @@ export default function OrdersPage() {
     return orders.filter((o) => {
       if (statusFilter !== 'All Orders' && o.orderStatus !== statusFilter) return false;
       if (q) {
-        const itemsText = o.items.map((i) => i.name).join(' ');
+        const itemsText = (o.items || []).map((i) => i.name).join(' ');
         const hay = `${o.id} ${o.customerName} ${o.deliveryAddress} ${o.paymentMethod} ${itemsText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -39,6 +41,17 @@ export default function OrdersPage() {
     ? orders.find((o) => o.id === selectedOrder.id) || selectedOrder
     : null;
 
+  const handleStatusChange = async (orderId, nextStatus) => {
+    setUpdatingOrderId(orderId);
+    try {
+      await updateOrderStatus(orderId, nextStatus);
+    } catch {
+      // Toast already surfaced by AdminContext
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-4 shadow-card space-y-4">
@@ -46,61 +59,91 @@ export default function OrdersPage() {
           <div>
             <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-              Customer Orders ({filteredOrders.length})
+              Customer Orders {ordersStatus.status === 'ready' ? `(${filteredOrders.length})` : ''}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Track Fresh.in order progression from pending confirmation through doorstep delivery
+              View verified customer orders, payment states, and manage fulfillment progression
             </p>
           </div>
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search Order ID, customer, product..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-            />
-          </div>
-        </div>
-
-        {/* Status Filter Pills */}
-        <div className="flex flex-wrap gap-1.5">
-          {ORDER_STATUS_FILTERS.map((tab) => {
-            const count =
-              tab === 'All Orders'
-                ? orders.length
-                : orders.filter((o) => o.orderStatus === tab).length;
-            const active = statusFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(tab);
+          {ordersStatus.status === 'ready' && (
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search Order ID, customer, product..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
                   setPage(1);
                 }}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                  active
-                    ? 'bg-[#0d3c0e] text-[#d2fb64] border-[#0d3c0e]'
-                    : 'bg-[#f8fcf6] dark:bg-[#19281d] text-slate-700 dark:text-slate-300 border-[#dce8da] dark:border-[#273d2c] hover:bg-[#eaf5e6]'
-                }`}
-              >
-                {tab} ({count})
-              </button>
-            );
-          })}
+                className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+              />
+            </div>
+          )}
         </div>
+
+        {/* Status Filter Pills (only when backend orders API is ready) */}
+        {ordersStatus.status === 'ready' && (
+          <div className="flex flex-wrap gap-1.5">
+            {ORDER_STATUS_FILTERS.map((tab) => {
+              const count =
+                tab === 'All Orders'
+                  ? orders.length
+                  : orders.filter((o) => o.orderStatus === tab).length;
+              const active = statusFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(tab);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                    active
+                      ? 'bg-[#0d3c0e] text-[#d2fb64] border-[#0d3c0e]'
+                      : 'bg-[#f8fcf6] dark:bg-[#19281d] text-slate-700 dark:text-slate-300 border-[#dce8da] dark:border-[#273d2c] hover:bg-[#eaf5e6]'
+                  }`}
+                >
+                  {tab} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {pagedOrders.length === 0 ? (
+      {ordersStatus.status === 'loading' ? (
+        <StateBanner
+          type="loading"
+          title="Loading customer orders..."
+          message="Fetching verified orders from backend."
+        />
+      ) : ordersStatus.status === 'error' ? (
+        <StateBanner
+          type="error"
+          title="Unable to Load Customer Orders"
+          message={ordersStatus.error}
+          onRetry={refreshBackendData}
+        />
+      ) : ordersStatus.status !== 'ready' ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Backend API integration is pending. Order information will appear once the backend is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : orders.length === 0 ? (
         <StateBanner
           type="empty"
-          title="No orders match this status"
-          message="Switch filter pills or clear the search field to view orders."
+          title="No orders have been placed yet."
+          message="Once customers place orders through the Fresh.in Customer Portal, verified order records will appear here."
+        />
+      ) : pagedOrders.length === 0 ? (
+        <StateBanner
+          type="empty"
+          title="No orders match this filter"
+          message="Switch filter pills or clear the search field to inspect existing orders."
         />
       ) : (
         <div className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-4 shadow-card">
@@ -132,7 +175,7 @@ export default function OrdersPage() {
                     <td className="py-3 pr-3 text-xs text-slate-500 whitespace-nowrap">{order.orderDate}</td>
                     <td className="py-3 pr-3 text-xs max-w-[180px]">
                       <span className="line-clamp-2">
-                        {order.items.map((i) => `${i.name} (${i.qty} ${i.unit})`).join(', ')}
+                        {(order.items || []).map((i) => `${i.name} (${i.qty} ${i.unit})`).join(', ')}
                       </span>
                     </td>
                     <td className="py-3 pr-3 font-extrabold whitespace-nowrap">₹{order.totalAmount}</td>
@@ -147,8 +190,9 @@ export default function OrdersPage() {
                       <select
                         aria-label={`Update status for ${order.id}`}
                         value={order.orderStatus}
-                        onChange={(e) => updateOrderStatus(order.id, e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#f4faf1] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                        disabled={updatingOrderId === order.id}
+                        onChange={(e) => handleStatusChange(order.id, e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#f4faf1] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c] disabled:opacity-60"
                       >
                         {EDITABLE_STATUSES.map((st) => (
                           <option key={st} value={st}>
@@ -222,7 +266,7 @@ export default function OrdersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#eff5ed] dark:divide-[#203324]">
-                  {liveSelectedOrder.items.map((item, idx) => (
+                  {(liveSelectedOrder.items || []).map((item, idx) => (
                     <tr key={`${item.productId}-${idx}`}>
                       <td className="px-3 py-2.5 font-semibold">{item.name}</td>
                       <td className="px-3 py-2.5">
@@ -246,8 +290,9 @@ export default function OrdersPage() {
               <label className="text-xs font-bold">Update Order Status:</label>
               <select
                 value={liveSelectedOrder.orderStatus}
-                onChange={(e) => updateOrderStatus(liveSelectedOrder.id, e.target.value)}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                disabled={updatingOrderId === liveSelectedOrder.id}
+                onChange={(e) => handleStatusChange(liveSelectedOrder.id, e.target.value)}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c] disabled:opacity-60"
               >
                 {EDITABLE_STATUSES.map((st) => (
                   <option key={st} value={st}>

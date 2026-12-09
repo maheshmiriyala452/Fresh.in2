@@ -7,7 +7,9 @@ import { useAdmin } from '../context/AdminContext';
 import { DELIVERY_STATUS_OPTIONS } from '../services/deliveryService';
 
 export default function DeliveryPage() {
-  const { orders, deliveryPartners, updateDeliveryInfo } = useAdmin();
+  const { deliveries, deliveryPartners, domainStatus, refreshBackendData, updateDeliveryInfo } = useAdmin();
+  const deliveryStatus = domainStatus.delivery;
+  const deliveryReady = deliveryStatus.status === 'ready';
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -16,7 +18,7 @@ export default function DeliveryPage() {
 
   const filteredDeliveries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
+    return deliveries.filter((o) => {
       if (statusFilter !== 'All' && o.deliveryStatus !== statusFilter) return false;
       if (q) {
         const hay = `${o.id} ${o.customerName} ${o.deliveryAddress} ${o.deliveryPartner}`.toLowerCase();
@@ -36,47 +38,66 @@ export default function DeliveryPage() {
         <div>
           <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
             <Truck className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-            Delivery Dispatch & Tracking ({filteredDeliveries.length})
+            Delivery Dispatch & Tracking {deliveryReady ? `(${filteredDeliveries.length})` : ''}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Assign local delivery riders, update delivery progress, and monitor ETA
+            Assign delivery riders, update delivery progress, and monitor ETA
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search order, partner, area..."
-              value={search}
+        {deliveryReady && (
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search order, partner, area..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setStatusFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-            />
+              className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+            >
+              <option value="All">All Delivery Statuses</option>
+              {DELIVERY_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
           </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-          >
-            <option value="All">All Delivery Statuses</option>
-            {DELIVERY_STATUS_OPTIONS.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
-        </div>
+        )}
       </div>
 
-      {pagedDeliveries.length === 0 ? (
+      {deliveryStatus.status === 'loading' ? (
+        <StateBanner type="loading" title="Loading deliveries..." />
+      ) : deliveryStatus.status === 'error' ? (
+        <StateBanner type="error" title="Unable to Load Deliveries" message={deliveryStatus.error} onRetry={refreshBackendData} />
+      ) : !deliveryReady ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Delivery schedules and partner assignments will appear once the backend Delivery API is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : deliveries.length === 0 ? (
+        <StateBanner
+          type="empty"
+          title="No deliveries scheduled yet."
+          message="Dispatch assignments will populate here once verified customer orders are ready for delivery."
+        />
+      ) : pagedDeliveries.length === 0 ? (
         <StateBanner
           type="empty"
           title="No deliveries match your filter"

@@ -1,6 +1,6 @@
 /**
- * Clearly separated sample/mock datasets for Fresh.in Admin Portal frontend development.
- * Replace or hydrate via backend services once Admin API endpoints are confirmed.
+ * DEVELOPMENT & UNIT TEST FIXTURES ONLY — NEVER IMPORTED INTO PRODUCTION ADMIN PORTAL VIEWS.
+ * Production Admin Portal state is hydrated strictly from connected backend APIs (`AdminContext.jsx`).
  */
 
 export const INITIAL_ADMIN_PROFILE = {

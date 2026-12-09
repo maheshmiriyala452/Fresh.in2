@@ -1,25 +1,25 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 import { adminAuthService, validatePasswordChange } from './adminAuthService.js';
 import { dashboardService } from './dashboardService.js';
 
 export { validatePasswordChange, adminAuthService, dashboardService };
 
 export const settingsService = {
-  getSettings: (fallback) =>
-    callAdminEndpointOrFallback({
+  getSettings: (options = {}) =>
+    callAdminEndpoint({
       domain: 'settings',
       action: 'get',
       method: 'GET',
-      localFallback: fallback,
+      ...options,
     }),
 
-  updateSettings: (payload) =>
-    callAdminEndpointOrFallback({
+  updateSettings: (payload, options = {}) =>
+    callAdminEndpoint({
       domain: 'settings',
       action: 'update',
       method: 'PUT',
       body: payload,
-      localFallback: () => payload,
+      ...options,
     }),
 
   changePassword: (payload) => adminAuthService.changePassword(payload),

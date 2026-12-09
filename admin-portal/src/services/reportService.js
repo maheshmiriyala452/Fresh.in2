@@ -1,8 +1,12 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export const reportService = {
-  fetchAnalyticsSummary: (fallback) =>
-    callAdminEndpointOrFallback({ domain: 'reports', action: 'summary', localFallback: fallback }),
+  fetchAnalyticsSummary: (options = {}) =>
+    callAdminEndpoint({
+      domain: 'reports',
+      action: 'summary',
+      ...options,
+    }),
 };
 
 export function buildCsvDownload(filename, headers, rows) {

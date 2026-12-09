@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   useWindowDimensions,
+  Linking,
 } from 'react-native';
 import Header from '../components/common/Header';
 import SearchBar from '../components/common/SearchBar';
@@ -29,6 +30,8 @@ import WishlistScreen from './WishlistScreen';
 import ProfileScreen from './ProfileScreen';
 import LoginScreen from './LoginScreen';
 import RegisterScreen from './RegisterScreen';
+import ForgotPasswordScreen from './ForgotPasswordScreen';
+import ResetPasswordScreen from './ResetPasswordScreen';
 import { SIDEBAR_CATEGORIES } from '../data/productsData';
 import { productService } from '../services/productService';
 import { useCart } from '../context/CartContext';
@@ -36,7 +39,10 @@ import { useWishlist } from '../context/WishlistContext';
 import { useCatalog } from '../context/CatalogContext';
 import { useTheme } from '../context/ThemeContext';
 import { useUserProfile } from '../context/UserProfileContext';
-import { resolveNavigationWithAuthGuard } from '../navigation/authNavigationGuard';
+import {
+  resolveNavigationWithAuthGuard,
+  resolveWebAuthUrlIntent,
+} from '../navigation/authNavigationGuard';
 
 export default function HomeScreen() {
   const { width: windowWidth } = useWindowDimensions();
@@ -68,25 +74,131 @@ export default function HomeScreen() {
   const [toastMessage, setToastMessage] = useState('');
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
+  const [resetLinkToken, setResetLinkToken] = useState(null);
+  const [forgotBanner, setForgotBanner] = useState(null);
+  const [loginBanner, setLoginBanner] = useState(null);
 
-  const navigateToTab = (targetRoute) => {
-    const decision = resolveNavigationWithAuthGuard({
-      targetRoute,
-      isAuthenticated,
-    });
-    if (!decision.allowed && decision.redirectRoute) {
-      setPendingRedirectRoute(decision.intendedRoute);
-      setActiveTab(decision.redirectRoute);
-      return;
+  const navigateToTab = useCallback(
+    (targetRoute, options = {}) => {
+      const hasToken =
+        options.hasResetToken !== undefined ? options.hasResetToken : Boolean(resetLinkToken);
+      const decision = resolveNavigationWithAuthGuard({
+        targetRoute,
+        isAuthenticated,
+        hasResetTokenOrVerification: hasToken,
+      });
+      if (!decision.allowed && decision.redirectRoute) {
+        if (decision.requiresResetVerification) {
+          setResetLinkToken(null);
+          setForgotBanner({
+            type: 'error',
+            text:
+              decision.securityMessage ||
+              'A valid password reset link is required before opening the Reset Password screen.',
+          });
+          setActiveTab(decision.redirectRoute);
+          return;
+        }
+        setPendingRedirectRoute(decision.intendedRoute);
+        setActiveTab(decision.redirectRoute);
+        return;
+      }
+
+      if (!['ResetPassword', 'ChangePassword'].includes(decision.targetRoute) && resetLinkToken) {
+        setResetLinkToken(null);
+      }
+      if (decision.targetRoute !== 'Login') {
+        setLoginBanner(null);
+      }
+      if (decision.targetRoute !== 'ForgotPassword' && !options.preserveForgotBanner) {
+        setForgotBanner(null);
+      }
+
+      setActiveTab(decision.targetRoute);
+      if (
+        productService.isLiveConfigured() &&
+        ['Home', 'Explore', 'Cart', 'Checkout', 'Wishlist'].includes(decision.targetRoute)
+      ) {
+        refreshCatalog({ silent: true });
+      }
+    },
+    [resetLinkToken, isAuthenticated, refreshCatalog]
+  );
+
+  const applyDeepLinkIntent = useCallback(
+    (intent, onCleanBrowserUrl) => {
+      if (!intent) return;
+      if (intent.resetLinkToken) {
+        if (onCleanBrowserUrl) onCleanBrowserUrl();
+        setResetLinkToken(intent.resetLinkToken);
+        navigateToTab('ResetPassword', { hasResetToken: true });
+        return;
+      }
+      if (intent.blockedDirectResetAccess) {
+        if (onCleanBrowserUrl) onCleanBrowserUrl();
+        setResetLinkToken(null);
+        navigateToTab('ResetPassword', { hasResetToken: false });
+        return;
+      }
+      if (intent.targetRoute) {
+        navigateToTab(intent.targetRoute);
+      }
+    },
+    [navigateToTab]
+  );
+
+  // Enforce Web URL & native deep-link handling for email reset links and block direct ResetPassword access
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const inspectBrowserUrl = () => {
+        const intent = resolveWebAuthUrlIntent({
+          pathname: window.location?.pathname,
+          hash: window.location?.hash,
+          search: window.location?.search,
+        });
+        applyDeepLinkIntent(intent, () => {
+          if (typeof window.history?.replaceState === 'function') {
+            window.history.replaceState(null, '', '/');
+          }
+        });
+      };
+
+      inspectBrowserUrl();
+      window.addEventListener('popstate', inspectBrowserUrl);
+      window.addEventListener('hashchange', inspectBrowserUrl);
+      return () => {
+        window.removeEventListener('popstate', inspectBrowserUrl);
+        window.removeEventListener('hashchange', inspectBrowserUrl);
+      };
     }
-    setActiveTab(decision.targetRoute);
-    if (
-      productService.isLiveConfigured() &&
-      ['Home', 'Explore', 'Cart', 'Checkout', 'Wishlist'].includes(decision.targetRoute)
-    ) {
-      refreshCatalog({ silent: true });
+
+    const handleNativeUrl = (rawUrl) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = new URL(rawUrl);
+        const intent = resolveWebAuthUrlIntent({
+          pathname: parsed.pathname,
+          hash: parsed.hash,
+          search: parsed.search,
+        });
+        applyDeepLinkIntent(intent);
+      } catch (_err) {
+        // Ignore malformed external URLs safely
+      }
+    };
+
+    if (Linking && typeof Linking.getInitialURL === 'function') {
+      Linking.getInitialURL().then(handleNativeUrl).catch(() => {});
     }
-  };
+    const sub =
+      Linking && typeof Linking.addEventListener === 'function'
+        ? Linking.addEventListener('url', ({ url }) => handleNativeUrl(url))
+        : null;
+
+    return () => {
+      if (sub && typeof sub.remove === 'function') sub.remove();
+    };
+  }, [applyDeepLinkIntent]);
 
   // Compute responsive card width for carousels and filtered grids
   const sidebarWidth = windowWidth < 430 ? 78 : 90;
@@ -256,12 +368,55 @@ export default function HomeScreen() {
     if (activeTab === 'Login') {
       return (
         <LoginScreen
+          initialBanner={loginBanner}
           onNavigateToRegister={() => navigateToTab('Register')}
+          onNavigateToForgotPassword={() => navigateToTab('ForgotPassword')}
           onBack={() => navigateToTab('Profile')}
           onAuthSuccess={() => {
             const next = pendingRedirectRoute || 'Profile';
             setPendingRedirectRoute(null);
             navigateToTab(next);
+          }}
+          onNotify={showToast}
+        />
+      );
+    }
+
+    if (activeTab === 'ForgotPassword') {
+      return (
+        <ForgotPasswordScreen
+          initialBanner={forgotBanner}
+          onNavigateToLogin={() => {
+            setResetLinkToken(null);
+            navigateToTab('Login');
+          }}
+          onBack={() => navigateToTab('Login')}
+          onNotify={showToast}
+        />
+      );
+    }
+
+    if (activeTab === 'ResetPassword' || activeTab === 'ChangePassword') {
+      return (
+        <ResetPasswordScreen
+          resetLinkToken={resetLinkToken}
+          onUnauthorizedRedirect={() => {
+            setResetLinkToken(null);
+            setForgotBanner(null);
+            setActiveTab('ForgotPassword');
+          }}
+          onConsumeResetToken={() => setResetLinkToken(null)}
+          onResetSuccessRedirectToLogin={() => {
+            setResetLinkToken(null);
+            setLoginBanner({
+              type: 'success',
+              text: 'Your password has been changed successfully. Sign in with your new password.',
+            });
+            setActiveTab('Login');
+          }}
+          onNavigateToLogin={() => {
+            setResetLinkToken(null);
+            navigateToTab('Login');
           }}
           onNotify={showToast}
         />
@@ -470,7 +625,11 @@ export default function HomeScreen() {
         activeTab={
           activeTab === 'Checkout' || activeTab === 'Payment'
             ? 'Cart'
-            : activeTab === 'Login' || activeTab === 'Register'
+            : activeTab === 'Login' ||
+                activeTab === 'Register' ||
+                activeTab === 'ForgotPassword' ||
+                activeTab === 'ResetPassword' ||
+                activeTab === 'ChangePassword'
               ? 'Profile'
               : activeTab
         }

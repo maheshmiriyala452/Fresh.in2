@@ -1,5 +1,5 @@
 import {
-  callAdminEndpointOrFallback,
+  callAdminEndpoint,
   resolveAdminImageUrl,
 } from './adminApiConfig.js';
 
@@ -102,59 +102,68 @@ export function validateProductForm(form) {
 }
 
 export const productService = {
-  listProducts: async (fallback) => {
-    const res = await callAdminEndpointOrFallback({
+  listProducts: async (options = {}) => {
+    const res = await callAdminEndpoint({
       domain: 'products',
       action: 'list',
-      localFallback: fallback,
+      ...options,
     });
-    if (!res.ok) throw new Error(res.error || 'Failed to load catalog products');
-    const rawList = Array.isArray(res.data) ? res.data : [];
+    if (!res.ok) {
+      return { ...res, data: [] };
+    }
+    const rawList = Array.isArray(res.data) ? res.data : res.data?.products || [];
     return {
       ...res,
       data: rawList.map(normalizeBackendProduct).filter(Boolean),
     };
   },
 
-  uploadImage: async ({ filename = 'product.png', base64 }) => {
-    const res = await callAdminEndpointOrFallback({
+  uploadImage: async ({ filename = 'product.png', base64 }, options = {}) => {
+    const res = await callAdminEndpoint({
       domain: 'products',
       action: 'uploadImage',
       method: 'POST',
       body: { filename, base64 },
-      localFallback: () => ({ imageUrl: base64 }),
+      ...options,
     });
-    if (!res.ok) throw new Error(res.error || 'Image upload failed');
-    return res.data?.imageUrl || base64;
+    if (!res.ok) {
+      throw new Error(res.error || 'Image upload failed');
+    }
+    return res.data?.imageUrl || null;
   },
 
-  createProduct: async (productData) => {
+  createProduct: async (productData, options = {}) => {
     const numericPrice = Number(productData.price);
     const payload = {
       name: productData.name,
       category: productData.category,
-      subcategory: productData.subcategory || (productData.category === 'Vegetables' ? 'Fresh Vegetables' : 'Fresh Fruits'),
+      subcategory:
+        productData.subcategory ||
+        (productData.category === 'Vegetables' ? 'Fresh Vegetables' : 'Fresh Fruits'),
       description: productData.description,
       price: numericPrice,
       sellingPrice: numericPrice,
-      originalPrice: Number(productData.originalPrice) > numericPrice ? Number(productData.originalPrice) : null,
+      originalPrice:
+        Number(productData.originalPrice) > numericPrice ? Number(productData.originalPrice) : null,
       unit: formatBackendUnit(productData.unit),
       stockQuantity: Number(productData.stock),
       imageUrl: productData.imageUrl || undefined,
       marketId: 'all',
     };
-    const res = await callAdminEndpointOrFallback({
+    const res = await callAdminEndpoint({
       domain: 'products',
       action: 'create',
       method: 'POST',
       body: payload,
-      localFallback: () => productData,
+      ...options,
     });
-    if (!res.ok) throw new Error(res.error || 'Failed to create product');
+    if (!res.ok) {
+      return { ...res, data: null };
+    }
     return { ...res, data: normalizeBackendProduct(res.data) };
   },
 
-  updateProduct: async (id, patch) => {
+  updateProduct: async (id, patch, options = {}) => {
     const numericPrice = Number(patch.price);
     const payload = {
       id: String(id),
@@ -166,7 +175,9 @@ export const productService = {
       price: numericPrice,
       sellingPrice: numericPrice,
       originalPrice:
-        patch.originalPrice !== undefined && patch.originalPrice !== '' && Number(patch.originalPrice) > numericPrice
+        patch.originalPrice !== undefined &&
+        patch.originalPrice !== '' &&
+        Number(patch.originalPrice) > numericPrice
           ? Number(patch.originalPrice)
           : null,
       unit: formatBackendUnit(patch.unit),
@@ -175,27 +186,27 @@ export const productService = {
       ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl } : {}),
       marketId: 'all',
     };
-    const res = await callAdminEndpointOrFallback({
+    const res = await callAdminEndpoint({
       domain: 'products',
       action: 'update',
       method: 'PUT',
       pathParams: { id },
       body: payload,
-      localFallback: () => ({ id, ...patch }),
+      ...options,
     });
-    if (!res.ok) throw new Error(res.error || 'Failed to save product update');
+    if (!res.ok) {
+      return { ...res, data: null };
+    }
     return { ...res, data: normalizeBackendProduct(res.data) };
   },
 
-  deleteProduct: async (id) => {
-    const res = await callAdminEndpointOrFallback({
+  deleteProduct: async (id, options = {}) => {
+    return callAdminEndpoint({
       domain: 'products',
       action: 'remove',
       method: 'DELETE',
       pathParams: { id },
-      localFallback: () => ({ id, deleted: true }),
+      ...options,
     });
-    if (!res.ok) throw new Error(res.error || 'Failed to delete product');
-    return res;
   },
 };

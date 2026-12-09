@@ -1,4 +1,4 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export function validateCouponForm(form) {
   const errors = {};
@@ -32,23 +32,27 @@ export function validateCouponForm(form) {
 }
 
 export const couponService = {
-  listCoupons: (fallback) =>
-    callAdminEndpointOrFallback({ domain: 'coupons', action: 'list', localFallback: fallback }),
-  saveCoupon: (coupon) =>
-    callAdminEndpointOrFallback({
+  listCoupons: (options = {}) =>
+    callAdminEndpoint({
+      domain: 'coupons',
+      action: 'list',
+      ...options,
+    }),
+  saveCoupon: (coupon, options = {}) =>
+    callAdminEndpoint({
       domain: 'coupons',
       action: coupon.id ? 'update' : 'create',
       method: coupon.id ? 'PATCH' : 'POST',
       pathParams: { id: coupon.id || '' },
       body: coupon,
-      localFallback: () => coupon,
+      ...options,
     }),
-  deleteCoupon: (id) =>
-    callAdminEndpointOrFallback({
+  deleteCoupon: (id, options = {}) =>
+    callAdminEndpoint({
       domain: 'coupons',
       action: 'remove',
       method: 'DELETE',
       pathParams: { id },
-      localFallback: () => ({ id, deleted: true }),
+      ...options,
     }),
 };

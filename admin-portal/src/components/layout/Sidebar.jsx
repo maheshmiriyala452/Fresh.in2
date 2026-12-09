@@ -73,9 +73,9 @@ export default function Sidebar({
         {ADMIN_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const badge =
-            item.key === 'orders' && pendingOrdersCount > 0
+            item.key === 'orders' && pendingOrdersCount !== null && pendingOrdersCount > 0
               ? pendingOrdersCount
-              : item.key === 'inventory' && lowStockCount > 0
+              : item.key === 'inventory' && lowStockCount !== null && lowStockCount > 0
                 ? lowStockCount
                 : null;
 
@@ -118,12 +118,12 @@ export default function Sidebar({
       <div className="p-3 border-t border-white/10 space-y-2.5">
         <div className="px-3 py-2 rounded-xl bg-white/5 border border-white/10">
           <p className="text-[11px] font-semibold text-[#d2fb64]">
-            {backendConnected ? 'Live Backend Sync (SQLite)' : 'Frontend Preview Mode'}
+            {backendConnected ? 'Live Backend API' : 'Backend API Pending'}
           </p>
           <p className="text-[10px] text-emerald-100/75 mt-0.5">
             {backendConnected
-              ? 'Connected • Real-time catalog & price persistence'
-              : 'Local mock state • Ready for Admin API endpoints'}
+              ? 'Connected • Verified database records'
+              : 'No dummy data • Ready for backend endpoints'}
           </p>
         </div>
 

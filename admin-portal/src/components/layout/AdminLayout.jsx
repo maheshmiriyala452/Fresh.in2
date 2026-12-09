@@ -64,11 +64,15 @@ export default function AdminLayout({ children }) {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* Low Stock / Pending Indicator */}
+            {/* Live Orders / Inventory Status Pill */}
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f0f7e6] dark:bg-[#192b1d] border border-[#dcead8] dark:border-[#263c2b] text-xs font-semibold text-[#1c5228] dark:text-[#d2fb64]">
               <Bell className="w-3.5 h-3.5" />
               <span>
-                {dashboardStats.pendingOrders} pending • {dashboardStats.lowStockProducts} low stock
+                {dashboardStats.ordersStatus === 'ready' && dashboardStats.inventoryStatus === 'ready'
+                  ? `${dashboardStats.pendingOrders} pending • ${dashboardStats.lowStockProducts} low stock`
+                  : backendConnected
+                    ? 'Partial backend sync'
+                    : 'Backend API pending'}
               </span>
             </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,8 @@ import { authService, validateLoginForm } from '../services/authService';
 
 export default function LoginScreen({
   onNavigateToRegister,
+  onNavigateToForgotPassword,
+  initialBanner = null,
   onBack,
   onAuthSuccess,
   onNotify,
@@ -29,8 +31,14 @@ export default function LoginScreen({
   const [rememberMe, setRememberMe] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState({});
-  const [statusBanner, setStatusBanner] = useState(null); // { type: 'info' | 'error' | 'success', text }
+  const [statusBanner, setStatusBanner] = useState(initialBanner); // { type: 'info' | 'error' | 'success', text }
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (initialBanner) {
+      setStatusBanner(initialBanner);
+    }
+  }, [initialBanner]);
 
   const updateIdentifier = (value) => {
     setIdentifier(value);
@@ -90,9 +98,13 @@ export default function LoginScreen({
   };
 
   const handleForgotPasswordPress = () => {
+    if (onNavigateToForgotPassword) {
+      onNavigateToForgotPassword();
+      return;
+    }
     setStatusBanner({
       type: 'info',
-      text: 'Forgot Password recovery will be enabled once the backend reset API endpoint is connected.',
+      text: 'Please use the Forgot Password screen to verify your registered email first.',
     });
   };
 
@@ -319,7 +331,7 @@ export default function LoginScreen({
               accessibilityLabel="Forgot password"
             >
               <Text style={[styles.linkText, { color: colors.primaryMedium }]}>
-                Forgot password?
+                Forgot Password?
               </Text>
             </TouchableOpacity>
           </View>

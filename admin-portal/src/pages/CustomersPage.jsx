@@ -7,7 +7,8 @@ import StateBanner from '../components/common/StateBanner';
 import { useAdmin } from '../context/AdminContext';
 
 export default function CustomersPage() {
-  const { customers, orders, updateCustomerStatus } = useAdmin();
+  const { customers, orders, domainStatus, refreshBackendData, updateCustomerStatus } = useAdmin();
+  const customersStatus = domainStatus.customers;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -48,48 +49,76 @@ export default function CustomersPage() {
         <div>
           <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-            Customer Directory ({filteredCustomers.length})
+            Customer Directory {customersStatus.status === 'ready' ? `(${filteredCustomers.length})` : ''}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Search Fresh.in customers, inspect spend history, and manage account statuses
+            Search verified Fresh.in customers, inspect spend history, and manage account statuses
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search name, email, mobile..."
-              value={search}
+        {customersStatus.status === 'ready' && (
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search name, email, mobile..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setStatusFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-            />
+              className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+              <option value="Blocked">Blocked</option>
+            </select>
           </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-            <option value="Blocked">Blocked</option>
-          </select>
-        </div>
+        )}
       </div>
 
-      {pagedCustomers.length === 0 ? (
+      {customersStatus.status === 'loading' ? (
+        <StateBanner
+          type="loading"
+          title="Loading customers..."
+          message="Retrieving registered customer accounts from backend."
+        />
+      ) : customersStatus.status === 'error' ? (
+        <StateBanner
+          type="error"
+          title="Unable to Load Customers"
+          message={customersStatus.error}
+          onRetry={refreshBackendData}
+        />
+      ) : customersStatus.status !== 'ready' ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Customer accounts and activity will appear once the backend Customers API is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : customers.length === 0 ? (
         <StateBanner
           type="empty"
-          title="No customers found"
+          title="No customers have registered yet."
+          message="Registered Fresh.in shopper profiles will appear here once customers create accounts."
+        />
+      ) : pagedCustomers.length === 0 ? (
+        <StateBanner
+          type="empty"
+          title="No matching customers"
           message="Try adjusting your search query or account status filter."
         />
       ) : (
@@ -113,7 +142,7 @@ export default function CustomersPage() {
                     <td className="py-3 pr-4 whitespace-nowrap">
                       <p className="font-bold text-[#0d3c0e] dark:text-white">{c.name}</p>
                       <p className="text-[11px] text-slate-400">
-                        {c.id} • {c.city}
+                        {c.id} {c.city ? `• ${c.city}` : ''}
                       </p>
                     </td>
                     <td className="py-3 pr-4 text-xs whitespace-nowrap">
@@ -121,9 +150,9 @@ export default function CustomersPage() {
                       <p className="text-slate-500">{c.mobile}</p>
                     </td>
                     <td className="py-3 pr-4 text-xs text-slate-500 whitespace-nowrap">{c.registeredAt}</td>
-                    <td className="py-3 pr-4 font-bold">{c.totalOrders}</td>
+                    <td className="py-3 pr-4 font-bold">{c.totalOrders ?? 0}</td>
                     <td className="py-3 pr-4 font-extrabold text-[#1b7a22] dark:text-[#d2fb64]">
-                      ₹{Number(c.totalSpend).toLocaleString('en-IN')}
+                      ₹{Number(c.totalSpend || 0).toLocaleString('en-IN')}
                     </td>
                     <td className="py-3 pr-4">
                       <StatusBadge status={c.status} />
@@ -156,7 +185,7 @@ export default function CustomersPage() {
       <Modal
         open={Boolean(liveCustomer)}
         title={liveCustomer?.name || 'Customer Details'}
-        subtitle={`${liveCustomer?.id || ''} • ${liveCustomer?.city || ''}`}
+        subtitle={`${liveCustomer?.id || ''}${liveCustomer?.city ? ` • ${liveCustomer.city}` : ''}`}
         onClose={() => setSelectedCustomer(null)}
         maxWidth="max-w-xl"
       >
@@ -171,9 +200,9 @@ export default function CustomersPage() {
               <div className="p-3 rounded-xl bg-[#f5fbf3] dark:bg-[#18281c] border border-[#dce8da] dark:border-[#273d2c]">
                 <p className="text-slate-500">Lifetime Value</p>
                 <p className="font-extrabold text-base text-[#1b7a22] dark:text-[#d2fb64] mt-0.5">
-                  ₹{Number(liveCustomer.totalSpend).toLocaleString('en-IN')}
+                  ₹{Number(liveCustomer.totalSpend || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-slate-600 dark:text-slate-300">{liveCustomer.totalOrders} total orders</p>
+                <p className="text-slate-600 dark:text-slate-300">{liveCustomer.totalOrders ?? 0} total orders</p>
               </div>
             </div>
 
@@ -184,7 +213,7 @@ export default function CustomersPage() {
                   <button
                     key={st}
                     type="button"
-                    onClick={() => updateCustomerStatus(liveCustomer.id, st)}
+                    onClick={() => updateCustomerStatus(liveCustomer.id, st).catch(() => {})}
                     className={`px-3 py-1.5 rounded-lg font-bold border ${
                       liveCustomer.status === st
                         ? 'bg-[#0d3c0e] text-[#d2fb64] border-[#0d3c0e]'
@@ -198,9 +227,9 @@ export default function CustomersPage() {
             </div>
 
             <div>
-              <p className="font-bold mb-2">Recent Orders for {liveCustomer.name}</p>
+              <p className="font-bold mb-2">Verified Orders for {liveCustomer.name}</p>
               {customerOrders.length === 0 ? (
-                <p className="text-slate-500 py-3">No recent orders in current preview batch.</p>
+                <p className="text-slate-500 py-3">No orders placed by this customer yet.</p>
               ) : (
                 <div className="space-y-2">
                   {customerOrders.map((ord) => (

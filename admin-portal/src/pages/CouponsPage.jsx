@@ -3,6 +3,7 @@ import { TicketPercent, Plus, Pencil, Trash2, Power } from 'lucide-react';
 import StatusBadge from '../components/common/StatusBadge';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import StateBanner from '../components/common/StateBanner';
 import { useAdmin } from '../context/AdminContext';
 import { validateCouponForm } from '../services/couponService';
 
@@ -18,7 +19,9 @@ const EMPTY_COUPON = {
 };
 
 export default function CouponsPage() {
-  const { coupons, saveCoupon, deleteCoupon } = useAdmin();
+  const { coupons, domainStatus, refreshBackendData, saveCoupon, deleteCoupon } = useAdmin();
+  const couponsStatus = domainStatus.coupons;
+  const couponsReady = couponsStatus.status === 'ready';
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_COUPON);
@@ -53,8 +56,12 @@ export default function CouponsPage() {
     setErrors(check.errors);
     if (!check.isValid) return;
 
-    await saveCoupon(form);
-    setModalOpen(false);
+    try {
+      await saveCoupon(form);
+      setModalOpen(false);
+    } catch {
+      // Toast handled in AdminContext
+    }
   };
 
   return (
@@ -63,7 +70,7 @@ export default function CouponsPage() {
         <div>
           <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
             <TicketPercent className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-            Coupons & Offers ({coupons.length})
+            Coupons & Offers {couponsReady ? `(${coupons.length})` : ''}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Create flat or percentage promo codes with minimum order values, expiry dates, and redemption caps
@@ -72,13 +79,28 @@ export default function CouponsPage() {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] text-white text-sm font-bold"
+          disabled={!couponsReady}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold"
         >
           <Plus className="w-4 h-4" />
           Create Coupon
         </button>
       </div>
 
+      {couponsStatus.status === 'loading' ? (
+        <StateBanner type="loading" title="Loading coupons..." />
+      ) : couponsStatus.status === 'error' ? (
+        <StateBanner type="error" title="Unable to Load Coupons" message={couponsStatus.error} onRetry={refreshBackendData} />
+      ) : !couponsReady ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Coupons and promotional offers will appear once the backend Coupons API is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : coupons.length === 0 ? (
+        <StateBanner type="empty" title="No coupons created yet." message="Create your first Fresh.in promotional code using Create Coupon." />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {coupons.map((coupon) => (
           <div
@@ -154,6 +176,7 @@ export default function CouponsPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* Create / Edit Modal */}
       <Modal

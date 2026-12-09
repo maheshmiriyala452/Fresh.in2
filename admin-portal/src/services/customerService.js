@@ -1,24 +1,28 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export const customerService = {
-  listCustomers: (fallback) =>
-    callAdminEndpointOrFallback({ domain: 'customers', action: 'list', localFallback: fallback }),
+  listCustomers: (options = {}) =>
+    callAdminEndpoint({
+      domain: 'customers',
+      action: 'list',
+      ...options,
+    }),
 
-  getCustomerDetail: (id, fallback) =>
-    callAdminEndpointOrFallback({
+  getCustomerDetail: (id, options = {}) =>
+    callAdminEndpoint({
       domain: 'customers',
       action: 'detail',
       pathParams: { id },
-      localFallback: fallback,
+      ...options,
     }),
 
-  updateCustomerStatus: (id, status) =>
-    callAdminEndpointOrFallback({
+  updateCustomerStatus: (id, status, options = {}) =>
+    callAdminEndpoint({
       domain: 'customers',
       action: 'updateStatus',
       method: 'PATCH',
       pathParams: { id },
       body: { status },
-      localFallback: () => ({ id, status }),
+      ...options,
     }),
 };

@@ -3,6 +3,7 @@ import { FolderTree, Plus, Pencil, Trash2, Upload, Power } from 'lucide-react';
 import StatusBadge from '../components/common/StatusBadge';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import StateBanner from '../components/common/StateBanner';
 import { useAdmin } from '../context/AdminContext';
 import { validateCategoryForm } from '../services/categoryService';
 
@@ -16,7 +17,9 @@ const EMPTY_CATEGORY = {
 };
 
 export default function CategoriesPage() {
-  const { categories, addCategory, updateCategory, deleteCategory } = useAdmin();
+  const { categories, domainStatus, refreshBackendData, addCategory, updateCategory, deleteCategory } = useAdmin();
+  const catStatus = domainStatus.categories;
+  const catReady = catStatus.status === 'ready';
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -79,12 +82,16 @@ export default function CategoriesPage() {
     setErrors(check.errors);
     if (!check.isValid) return;
 
-    if (editingId) {
-      await updateCategory(editingId, form);
-    } else {
-      await addCategory(form);
+    try {
+      if (editingId) {
+        await updateCategory(editingId, form);
+      } else {
+        await addCategory(form);
+      }
+      setModalOpen(false);
+    } catch {
+      // Toast handled in AdminContext
     }
-    setModalOpen(false);
   };
 
   return (
@@ -93,7 +100,7 @@ export default function CategoriesPage() {
         <div>
           <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
             <FolderTree className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-            Produce Categories & Subcategories ({categories.length})
+            Produce Categories & Subcategories {catReady ? `(${categories.length})` : ''}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Organize Fruits, Vegetables, Leafy Greens, and Dry Fruit collections
@@ -102,7 +109,8 @@ export default function CategoriesPage() {
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] text-white text-sm font-bold"
+          disabled={!catReady}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold"
         >
           <Plus className="w-4 h-4" />
           Add Category
@@ -110,6 +118,20 @@ export default function CategoriesPage() {
       </div>
 
       {/* Category Cards Grid */}
+      {catStatus.status === 'loading' ? (
+        <StateBanner type="loading" title="Loading categories..." />
+      ) : catStatus.status === 'error' ? (
+        <StateBanner type="error" title="Unable to Load Categories" message={catStatus.error} onRetry={refreshBackendData} />
+      ) : !catReady ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Categories and subcategories will appear once the backend Categories API is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : categories.length === 0 ? (
+        <StateBanner type="empty" title="No categories created yet." message="Add a produce category once ready." />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {categories.map((cat) => (
           <div
@@ -182,6 +204,7 @@ export default function CategoriesPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* Category Modal */}
       <Modal

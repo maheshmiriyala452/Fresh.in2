@@ -1,31 +1,57 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  INITIAL_ADMIN_PROFILE,
-  INITIAL_STORE_SETTINGS,
-  INITIAL_CATEGORIES,
-  INITIAL_PRODUCTS,
-  INITIAL_CUSTOMERS,
-  INITIAL_ORDERS,
-  INITIAL_STOCK_LOGS,
-  INITIAL_COUPONS,
-  DELIVERY_PARTNERS,
-} from '../data/mockAdminData';
 import { isAdminBackendConfigured } from '../services/adminApiConfig.js';
 import { adminAuthService } from '../services/adminAuthService.js';
-import {
-  productService,
-  deriveAvailabilityFromStock,
-  normalizeBackendProduct,
-} from '../services/productService.js';
+import { productService, normalizeBackendProduct } from '../services/productService.js';
 import { categoryService } from '../services/categoryService.js';
 import { orderService } from '../services/orderService.js';
 import { customerService } from '../services/customerService.js';
 import { inventoryService } from '../services/inventoryService.js';
+import { paymentService } from '../services/paymentService.js';
 import { couponService } from '../services/couponService.js';
 import { deliveryService } from '../services/deliveryService.js';
 import { settingsService } from '../services/settingsService.js';
+import { dashboardService, calculateVerifiedRevenue } from '../services/dashboardService.js';
+import { reportService } from '../services/reportService.js';
 
 const AdminContext = createContext(null);
+
+const DEFAULT_ADMIN_PROFILE = {
+  id: null,
+  fullName: 'Administrator',
+  email: '',
+  mobile: '',
+  role: 'Admin Operations',
+  marketHub: 'Fresh.in Hubs',
+};
+
+function makePendingStatus(label) {
+  return {
+    status: 'unavailable',
+    pendingBackendIntegration: true,
+    error: `Backend ${label} API integration is pending.`,
+    lastSyncedAt: null,
+  };
+}
+
+function toDomainStatus(res, label) {
+  if (res?.ok) {
+    return {
+      status: 'ready',
+      pendingBackendIntegration: false,
+      error: null,
+      lastSyncedAt: new Date().toISOString(),
+    };
+  }
+  if (res?.pendingBackendIntegration) {
+    return makePendingStatus(label);
+  }
+  return {
+    status: 'error',
+    pendingBackendIntegration: false,
+    error: res?.error || `Unable to load ${label} from backend.`,
+    lastSyncedAt: null,
+  };
+}
 
 export function AdminProvider({ children }) {
   const backendEnabled = isAdminBackendConfigured();
@@ -38,23 +64,50 @@ export function AdminProvider({ children }) {
     }
   });
 
-  // Never simulate authentication client-side; require real backend session confirmation.
+  // Session & global API loading states
   const [authChecking, setAuthChecking] = useState(() => adminAuthService.isBackendReady());
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [backendConnected, setBackendConnected] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
 
-  const [adminProfile, setAdminProfile] = useState(INITIAL_ADMIN_PROFILE);
-  const [storeSettings, setStoreSettings] = useState(INITIAL_STORE_SETTINGS);
-  const [products, setProducts] = useState(() =>
-    INITIAL_PRODUCTS.map(normalizeBackendProduct).filter(Boolean)
-  );
-  const [categories, setCategories] = useState(INITIAL_CATEGORIES);
-  const [orders, setOrders] = useState(INITIAL_ORDERS);
-  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
-  const [stockLogs, setStockLogs] = useState(INITIAL_STOCK_LOGS);
-  const [coupons, setCoupons] = useState(INITIAL_COUPONS);
+  // Clean unpopulated defaults (zero mock data in production views)
+  const [adminProfile, setAdminProfile] = useState(DEFAULT_ADMIN_PROFILE);
+  const [storeSettings, setStoreSettings] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [inventoryItems, setInventoryItems] = useState([]);
+  const [stockLogs, setStockLogs] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
+  const [deliveryPartners, setDeliveryPartners] = useState([]);
+  const [analyticsData, setAnalyticsData] = useState({
+    overview: null,
+    weekly: [],
+    monthly: [],
+    daily: [],
+    categorySales: [],
+    reportSummary: null,
+  });
+
+  // Independent per-domain availability states ('loading' | 'ready' | 'unavailable' | 'error')
+  const [domainStatus, setDomainStatus] = useState({
+    products: makePendingStatus('Products'),
+    categories: makePendingStatus('Categories'),
+    orders: makePendingStatus('Orders'),
+    customers: makePendingStatus('Customers'),
+    inventory: makePendingStatus('Inventory'),
+    stockLogs: makePendingStatus('Stock Movements'),
+    payments: makePendingStatus('Payments'),
+    coupons: makePendingStatus('Coupons'),
+    delivery: makePendingStatus('Delivery'),
+    analytics: makePendingStatus('Analytics & Reports'),
+    settings: makePendingStatus('Store Settings'),
+  });
+
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -80,26 +133,129 @@ export function AdminProvider({ children }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const loadLiveBackendData = useCallback(async () => {
+  const loadLiveBackendData = useCallback(async (requestOptions = {}) => {
     setCatalogLoading(true);
     setCatalogError(null);
+    setDomainStatus((prev) => {
+      const loadingState = {};
+      Object.keys(prev).forEach((key) => {
+        loadingState[key] = { ...prev[key], status: 'loading' };
+      });
+      return loadingState;
+    });
+
     try {
-      const [prodRes, ordRes, custRes] = await Promise.all([
-        productService.listProducts(() => INITIAL_PRODUCTS),
-        orderService.listOrders(() => INITIAL_ORDERS),
-        customerService.listCustomers(() => INITIAL_CUSTOMERS),
+      const [
+        prodRes,
+        catRes,
+        ordRes,
+        custRes,
+        invRes,
+        movRes,
+        payRes,
+        coupRes,
+        delivRes,
+        ovRes,
+        wkRes,
+        moRes,
+        repRes,
+        setRes,
+      ] = await Promise.all([
+        productService.listProducts(requestOptions),
+        categoryService.listCategories(requestOptions),
+        orderService.listOrders(requestOptions),
+        customerService.listCustomers(requestOptions),
+        inventoryService.listInventory(requestOptions),
+        inventoryService.listStockMovements(requestOptions),
+        paymentService.listPayments(requestOptions),
+        couponService.listCoupons(requestOptions),
+        deliveryService.listDeliveries(requestOptions),
+        dashboardService.getOverview(requestOptions),
+        dashboardService.getAnalytics('weekly', requestOptions),
+        dashboardService.getAnalytics('monthly', requestOptions),
+        reportService.fetchAnalyticsSummary(requestOptions),
+        settingsService.getSettings(requestOptions),
       ]);
-      setProducts(prodRes.data || []);
-      if (ordRes.ok && Array.isArray(ordRes.data)) {
-        setOrders(ordRes.data);
+
+      setProducts(prodRes.ok ? prodRes.data || [] : []);
+      setCategories(
+        catRes.ok && Array.isArray(catRes.data) ? catRes.data : []
+      );
+      setOrders(ordRes.ok && Array.isArray(ordRes.data) ? ordRes.data : []);
+      setCustomers(custRes.ok && Array.isArray(custRes.data) ? custRes.data : []);
+
+      if (invRes.ok) {
+        const rawInv = Array.isArray(invRes.data)
+          ? invRes.data
+          : invRes.data?.items || [];
+        setInventoryItems(rawInv.map(normalizeBackendProduct).filter(Boolean));
+      } else {
+        setInventoryItems([]);
       }
-      if (custRes.ok && Array.isArray(custRes.data)) {
-        setCustomers(custRes.data);
+
+      setStockLogs(movRes.ok && Array.isArray(movRes.data) ? movRes.data : []);
+      setPayments(payRes.ok && Array.isArray(payRes.data) ? payRes.data : []);
+      setCoupons(coupRes.ok && Array.isArray(coupRes.data) ? coupRes.data : []);
+
+      if (delivRes.ok) {
+        if (Array.isArray(delivRes.data)) {
+          setDeliveries(delivRes.data);
+          setDeliveryPartners([]);
+        } else {
+          setDeliveries(Array.isArray(delivRes.data?.deliveries) ? delivRes.data.deliveries : []);
+          setDeliveryPartners(
+            Array.isArray(delivRes.data?.partners) ? delivRes.data.partners : []
+          );
+        }
+      } else {
+        setDeliveries([]);
+        setDeliveryPartners([]);
       }
-      setBackendConnected(prodRes.source === 'backend');
+
+      setAnalyticsData({
+        overview: ovRes.ok ? ovRes.data : null,
+        weekly: wkRes.ok ? wkRes.data?.series || (Array.isArray(wkRes.data) ? wkRes.data : []) : [],
+        monthly: moRes.ok ? moRes.data?.series || (Array.isArray(moRes.data) ? moRes.data : []) : [],
+        daily: repRes.ok ? repRes.data?.daily || [] : [],
+        categorySales: repRes.ok ? repRes.data?.categorySales || [] : [],
+        reportSummary: repRes.ok ? repRes.data : null,
+      });
+
+      if (setRes.ok && setRes.data) {
+        if (setRes.data.adminProfile) {
+          setAdminProfile((prev) => ({ ...prev, ...setRes.data.adminProfile }));
+        }
+        setStoreSettings(setRes.data.storeSettings || setRes.data);
+      } else {
+        setStoreSettings(null);
+      }
+
+      const nextStatus = {
+        products: toDomainStatus(prodRes, 'Products'),
+        categories: toDomainStatus(catRes, 'Categories'),
+        orders: toDomainStatus(ordRes, 'Orders'),
+        customers: toDomainStatus(custRes, 'Customers'),
+        inventory: toDomainStatus(invRes, 'Inventory'),
+        stockLogs: toDomainStatus(movRes, 'Stock Movements'),
+        payments: toDomainStatus(payRes, 'Payments'),
+        coupons: toDomainStatus(coupRes, 'Coupons'),
+        delivery: toDomainStatus(delivRes, 'Delivery'),
+        analytics:
+          ovRes.ok || wkRes.ok || moRes.ok || repRes.ok
+            ? toDomainStatus({ ok: true }, 'Analytics & Reports')
+            : toDomainStatus(ovRes.pendingBackendIntegration ? ovRes : repRes, 'Analytics & Reports'),
+        settings: toDomainStatus(setRes, 'Store Settings'),
+      };
+
+      setDomainStatus(nextStatus);
+      const anyConnected = Object.values(nextStatus).some((s) => s.status === 'ready');
+      setBackendConnected(anyConnected);
+      if (!prodRes.ok && !prodRes.pendingBackendIntegration) {
+        setCatalogError(prodRes.error || 'Unable to synchronize catalog with backend.');
+      }
     } catch (err) {
       setBackendConnected(false);
-      setCatalogError(err?.message || 'Unable to synchronize catalog with backend.');
+      setCatalogError(err?.message || 'Unable to synchronize data with backend.');
     } finally {
       setCatalogLoading(false);
     }
@@ -109,8 +265,8 @@ export function AdminProvider({ children }) {
     if (!adminAuthService.isBackendReady()) {
       setAuthChecking(false);
       setIsAuthenticated(false);
-      setBackendConnected(false);
-      return;
+      loadLiveBackendData();
+      return undefined;
     }
 
     let cancelled = false;
@@ -143,73 +299,102 @@ export function AdminProvider({ children }) {
     }));
   }, [categories, products]);
 
+  // Dashboard statistics derived STRICTLY from verified domain states (never fabricated)
   const dashboardStats = useMemo(() => {
-    const nonCancelled = orders.filter((o) => o.orderStatus !== 'Cancelled');
-    const totalRevenue = nonCancelled.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
-    const pendingOrders = orders.filter((o) =>
-      ['Pending', 'Confirmed', 'Processing', 'Packed'].includes(o.orderStatus)
-    ).length;
-    const lowStockProducts = products.filter(
-      (p) =>
-        p.availability === 'Low Stock' ||
-        p.availability === 'Out of Stock' ||
-        p.stock <= (p.lowStockThreshold || 20)
-    ).length;
+    const prodReady = domainStatus.products.status === 'ready';
+    const ordReady = domainStatus.orders.status === 'ready';
+    const custReady = domainStatus.customers.status === 'ready';
+    const invReady = domainStatus.inventory.status === 'ready';
+    const payReady = domainStatus.payments.status === 'ready';
+    const analyticsReady = domainStatus.analytics.status === 'ready';
+
+    const overview = analyticsData.overview;
+
+    let totalRevenue = null;
+    let revenueStatus = ordReady ? 'ready' : domainStatus.orders.status;
+    if (analyticsReady && overview?.totalRevenue !== undefined && overview?.totalRevenue !== null) {
+      totalRevenue = Number(overview.totalRevenue);
+      revenueStatus = 'ready';
+    } else if (ordReady) {
+      // Only compute revenue if Orders is ready AND either empty (₹0 confirmed), Payments ready, or orders carry paymentStatus
+      if (orders.length === 0 || payReady || orders.every((o) => Boolean(o.paymentStatus))) {
+        totalRevenue = calculateVerifiedRevenue(orders, payments);
+        revenueStatus = 'ready';
+      } else {
+        totalRevenue = null;
+        revenueStatus = domainStatus.payments.status;
+      }
+    }
+
+    const pendingOrders = ordReady
+      ? orders.filter((o) =>
+          ['Pending', 'Confirmed', 'Processing', 'Packed'].includes(o.orderStatus)
+        ).length
+      : null;
+
+    const lowStockProducts = invReady
+      ? inventoryItems.filter(
+          (p) =>
+            p.availability === 'Low Stock' ||
+            p.availability === 'Out of Stock' ||
+            Number(p.stock || 0) <= Number(p.lowStockThreshold || 20)
+        ).length
+      : null;
+
     return {
       totalRevenue,
-      totalOrders: orders.length,
-      totalProducts: products.length,
-      totalCustomers: customers.length,
+      revenueStatus,
+      totalOrders: ordReady ? orders.length : null,
+      ordersStatus: domainStatus.orders.status,
+      totalProducts: prodReady ? products.length : null,
+      productsStatus: domainStatus.products.status,
+      totalCustomers: custReady ? customers.length : null,
+      customersStatus: domainStatus.customers.status,
       pendingOrders,
       lowStockProducts,
+      inventoryStatus: domainStatus.inventory.status,
     };
-  }, [orders, products, customers]);
+  }, [domainStatus, analyticsData.overview, orders, payments, products.length, customers.length, inventoryItems]);
+
+  const assertBackendAction = useCallback(
+    (res, fallbackMsg) => {
+      if (!res?.ok) {
+        const msg = res?.error || fallbackMsg;
+        showToast(msg, 'info');
+        throw new Error(msg);
+      }
+      return res;
+    },
+    [showToast]
+  );
 
   const addProduct = useCallback(
     async (form) => {
       let resolvedImageUrl = form.imageUrl || null;
-      if (backendEnabled && typeof form.image === 'string' && form.image.startsWith('data:image/')) {
+      if (typeof form.image === 'string' && form.image.startsWith('data:image/')) {
         resolvedImageUrl = await productService.uploadImage({
           filename: form.imageFilename || 'upload.png',
           base64: form.image,
         });
+      } else if (typeof form.image === 'string' && form.image.startsWith('http')) {
+        resolvedImageUrl = form.image;
       }
 
-      const res = await productService.createProduct({
-        ...form,
-        imageUrl: resolvedImageUrl,
-      });
-
-      const created = res?.data || normalizeBackendProduct(form);
-      const syncedToBackend = res?.source === 'backend' && !res?.pendingBackendIntegration;
-      if (syncedToBackend) {
-        await loadLiveBackendData();
-        showToast(`Added "${created?.name || form.name}" to backend catalog`);
-      } else {
-        const localCreated = {
-          ...created,
-          id: created?.id || `PRD-${Math.floor(1000 + Math.random() * 9000)}`,
-          soldCount: 0,
-        };
-        setProducts((prev) => [localCreated, ...prev]);
-        showToast(
-          `Added "${created?.name || form.name}" locally only — backend product API required to sync`,
-          'info'
-        );
-      }
-      return {
-        ...(created || {}),
-        syncedToBackend,
-        pendingBackendIntegration: !syncedToBackend,
-      };
+      const res = assertBackendAction(
+        await productService.createProduct({ ...form, imageUrl: resolvedImageUrl }),
+        'Products API integration is pending. Cannot create products without backend API.'
+      );
+      await loadLiveBackendData();
+      showToast(`Added "${res.data?.name || form.name}" to catalog`);
+      return res.data;
     },
-    [backendEnabled, loadLiveBackendData, showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateProduct = useCallback(
     async (id, patch) => {
       let resolvedImageUrl = patch.imageUrl;
-      if (backendEnabled && typeof patch.image === 'string' && patch.image.startsWith('data:image/')) {
+      if (typeof patch.image === 'string' && patch.image.startsWith('data:image/')) {
         resolvedImageUrl = await productService.uploadImage({
           filename: patch.imageFilename || 'upload.png',
           base64: patch.image,
@@ -218,168 +403,118 @@ export function AdminProvider({ children }) {
         resolvedImageUrl = patch.image;
       }
 
-      const res = await productService.updateProduct(id, {
-        ...patch,
-        ...(resolvedImageUrl !== undefined ? { imageUrl: resolvedImageUrl } : {}),
-      });
-
-      const updated = res?.data;
-      const syncedToBackend = res?.source === 'backend' && !res?.pendingBackendIntegration;
-      setProducts((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, ...(updated || normalizeBackendProduct({ ...p, ...patch })) } : p))
+      const res = assertBackendAction(
+        await productService.updateProduct(id, {
+          ...patch,
+          ...(resolvedImageUrl !== undefined ? { imageUrl: resolvedImageUrl } : {}),
+        }),
+        'Products API integration is pending. Changes require backend confirmation.'
       );
-      if (syncedToBackend) {
-        await loadLiveBackendData();
-        showToast(`Saved "${updated?.name || patch.name}" to backend`);
-      } else {
-        showToast(
-          `Updated "${updated?.name || patch.name}" locally only — backend product API required to sync with Customer Portal`,
-          'info'
-        );
-      }
-      return {
-        ...(updated || {}),
-        syncedToBackend,
-        pendingBackendIntegration: !syncedToBackend,
-        source: res?.source || 'local_mock',
-      };
+      await loadLiveBackendData();
+      showToast(`Saved "${res.data?.name || patch.name}" to backend`);
+      return res.data;
     },
-    [backendEnabled, loadLiveBackendData, showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const deleteProduct = useCallback(
     async (id) => {
       const target = products.find((p) => p.id === id);
-      const res = await productService.deleteProduct(id);
-      const syncedToBackend = res?.source === 'backend' && !res?.pendingBackendIntegration;
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      showToast(
-        syncedToBackend
-          ? `Deleted "${target?.name || id}"`
-          : `Removed "${target?.name || id}" locally only — backend product API required to sync`,
-        'info'
+      assertBackendAction(
+        await productService.deleteProduct(id),
+        'Products API integration is pending.'
       );
+      await loadLiveBackendData();
+      showToast(`Deleted "${target?.name || id}"`, 'info');
     },
-    [products, showToast]
+    [products, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const addCategory = useCallback(
     async (form) => {
-      const created = {
-        ...form,
-        id: `cat-${Date.now()}`,
-        subcategories: Array.isArray(form.subcategories) ? form.subcategories : [],
-        productCount: 0,
-        enabled: form.enabled !== false,
-        image: form.image || '/assets/fruits/apples.png',
-        updatedAt: new Date().toISOString().slice(0, 10),
-      };
-      await categoryService.createCategory(created);
-      setCategories((prev) => [created, ...prev]);
-      showToast(`Category "${created.name}" created`);
+      assertBackendAction(
+        await categoryService.createCategory(form),
+        'Categories API integration is pending.'
+      );
+      await loadLiveBackendData();
+      showToast(`Category "${form.name}" created`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateCategory = useCallback(
     async (id, patch) => {
-      const updated = { ...patch, updatedAt: new Date().toISOString().slice(0, 10) };
-      await categoryService.updateCategory(id, updated);
-      setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
-      showToast(`Updated category "${updated.name || id}"`);
+      assertBackendAction(
+        await categoryService.updateCategory(id, patch),
+        'Categories API integration is pending.'
+      );
+      await loadLiveBackendData();
+      showToast(`Updated category "${patch.name || id}"`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const deleteCategory = useCallback(
     async (id) => {
       const target = categories.find((c) => c.id === id);
-      await categoryService.deleteCategory(id);
-      setCategories((prev) => prev.filter((c) => c.id !== id));
+      assertBackendAction(
+        await categoryService.deleteCategory(id),
+        'Categories API integration is pending.'
+      );
+      await loadLiveBackendData();
       showToast(`Removed category "${target?.name || id}"`, 'info');
     },
-    [categories, showToast]
+    [categories, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateOrderStatus = useCallback(
     async (orderId, orderStatus) => {
-      const backendStatus = String(orderStatus).toLowerCase().replace(/\s+/g, '_');
-      await orderService.updateOrderStatus(orderId, backendStatus);
-      setOrders((prev) =>
-        prev.map((o) => {
-          if (o.id !== orderId) return o;
-          let deliveryStatus = o.deliveryStatus;
-          if (orderStatus === 'Delivered') deliveryStatus = 'Delivered at Doorstep';
-          else if (orderStatus === 'Out for Delivery') deliveryStatus = 'In Transit';
-          else if (orderStatus === 'Packed') deliveryStatus = 'Ready for Pickup';
-          else if (orderStatus === 'Cancelled') deliveryStatus = 'Cancelled';
-          return { ...o, orderStatus, deliveryStatus };
-        })
+      assertBackendAction(
+        await orderService.updateOrderStatus(orderId, orderStatus),
+        'Orders API integration is pending. Status updates require backend authorization.'
       );
+      await loadLiveBackendData();
       showToast(`Order ${orderId} updated to ${orderStatus}`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateDeliveryInfo = useCallback(
     async (orderId, patch) => {
-      await deliveryService.updateDeliveryAssignment(orderId, patch);
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
-      showToast(`Delivery info updated for ${orderId}`);
+      assertBackendAction(
+        await deliveryService.updateDeliveryAssignment(orderId, patch),
+        'Delivery API integration is pending.'
+      );
+      await loadLiveBackendData();
+      showToast(`Delivery details updated for ${orderId}`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateCustomerStatus = useCallback(
     async (customerId, status) => {
-      await customerService.updateCustomerStatus(customerId, status);
-      setCustomers((prev) => prev.map((c) => (c.id === customerId ? { ...c, status } : c)));
+      assertBackendAction(
+        await customerService.updateCustomerStatus(customerId, status),
+        'Customers API integration is pending.'
+      );
+      await loadLiveBackendData();
       showToast(`Customer account status set to ${status}`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const adjustProductStock = useCallback(
     async (productId, newQuantity, reason) => {
-      const target = products.find((p) => p.id === productId);
-      if (!target) return;
+      const target = inventoryItems.find((p) => p.id === productId);
       const qtyNum = Number(newQuantity);
-      const diff = qtyNum - Number(target.stock || 0);
-      const changeStr = `${diff >= 0 ? '+' : ''}${diff} ${target.unit}`;
-      const newAvail = deriveAvailabilityFromStock(qtyNum, target.lowStockThreshold || 20);
-
-      const res = await inventoryService.adjustStock(productId, { quantity: qtyNum, reason });
-      const syncedToBackend = res?.source === 'backend' && !res?.pendingBackendIntegration;
-      if (syncedToBackend) {
-        await loadLiveBackendData();
-      } else {
-        setProducts((prev) =>
-          prev.map((p) => (p.id === productId ? { ...p, stock: qtyNum, availability: newAvail } : p))
-        );
-      }
-
-      setStockLogs((prev) => [
-        {
-          id: `STK-${Date.now().toString().slice(-4)}`,
-          productId,
-          productName: target.name,
-          change: changeStr,
-          previousStock: target.stock,
-          newStock: qtyNum,
-          reason,
-          updatedBy: adminProfile.fullName,
-          timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
-        },
-        ...prev,
-      ]);
-      showToast(
-        syncedToBackend
-          ? `Stock for ${target.name} updated to ${qtyNum} ${target.unit}`
-          : `Stock for ${target.name} updated locally to ${qtyNum} ${target.unit} — backend API required to sync`,
-        syncedToBackend ? 'success' : 'info'
+      assertBackendAction(
+        await inventoryService.adjustStock(productId, { quantity: qtyNum, reason }),
+        'Inventory API integration is pending.'
       );
+      await loadLiveBackendData();
+      showToast(`Stock for ${target?.name || productId} updated to ${qtyNum}`);
     },
-    [products, loadLiveBackendData, adminProfile.fullName, showToast]
+    [inventoryItems, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const saveCoupon = useCallback(
@@ -391,45 +526,51 @@ export function AdminProvider({ children }) {
         minOrderValue: Number(couponData.minOrderValue),
         usageLimit: Number(couponData.usageLimit),
       };
-      await couponService.saveCoupon(normalized);
-      if (normalized.id) {
-        setCoupons((prev) => prev.map((c) => (c.id === normalized.id ? { ...c, ...normalized } : c)));
-        showToast(`Updated coupon ${normalized.code}`);
-      } else {
-        const created = { ...normalized, id: `CPN-${Date.now().toString().slice(-4)}`, usedCount: 0 };
-        setCoupons((prev) => [created, ...prev]);
-        showToast(`Created coupon ${created.code}`);
-      }
+      assertBackendAction(
+        await couponService.saveCoupon(normalized),
+        'Coupons API integration is pending.'
+      );
+      await loadLiveBackendData();
+      showToast(`Saved coupon ${normalized.code}`);
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const deleteCoupon = useCallback(
     async (id) => {
       const target = coupons.find((c) => c.id === id);
-      await couponService.deleteCoupon(id);
-      setCoupons((prev) => prev.filter((c) => c.id !== id));
+      assertBackendAction(
+        await couponService.deleteCoupon(id),
+        'Coupons API integration is pending.'
+      );
+      await loadLiveBackendData();
       showToast(`Deleted coupon ${target?.code || id}`, 'info');
     },
-    [coupons, showToast]
+    [coupons, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const saveAdminProfile = useCallback(
     async (patch) => {
-      await settingsService.updateSettings({ adminProfile: patch });
-      setAdminProfile((prev) => ({ ...prev, ...patch }));
+      assertBackendAction(
+        await settingsService.updateSettings({ adminProfile: patch }),
+        'Settings API integration is pending.'
+      );
+      await loadLiveBackendData();
       showToast('Admin profile updated');
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const saveStoreSettings = useCallback(
     async (patch) => {
-      await settingsService.updateSettings({ storeSettings: patch });
-      setStoreSettings((prev) => ({ ...prev, ...patch }));
+      assertBackendAction(
+        await settingsService.updateSettings({ storeSettings: patch }),
+        'Settings API integration is pending.'
+      );
+      await loadLiveBackendData();
       showToast('Store & market configuration saved');
     },
-    [showToast]
+    [assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const loginAdmin = useCallback(
@@ -465,6 +606,7 @@ export function AdminProvider({ children }) {
     backendConnected,
     catalogLoading,
     catalogError,
+    domainStatus,
     refreshBackendData: loadLiveBackendData,
     adminProfile,
     storeSettings,
@@ -472,9 +614,13 @@ export function AdminProvider({ children }) {
     categories: categoriesWithCounts,
     orders,
     customers,
+    inventoryItems,
     stockLogs,
+    payments,
     coupons,
-    deliveryPartners: DELIVERY_PARTNERS,
+    deliveries,
+    deliveryPartners,
+    analyticsData,
     dashboardStats,
     toast,
     showToast,
@@ -501,6 +647,8 @@ export function AdminProvider({ children }) {
 
 export function useAdmin() {
   const ctx = useContext(AdminContext);
-  if (!ctx) throw new Error('useAdmin must be used inside AdminProvider');
+  if (!ctx) {
+    throw new Error('useAdmin must be used within AdminProvider');
+  }
   return ctx;
 }

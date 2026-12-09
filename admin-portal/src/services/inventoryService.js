@@ -1,4 +1,4 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export function validateStockAdjustment({ quantity, reason }) {
   const errors = {};
@@ -13,27 +13,27 @@ export function validateStockAdjustment({ quantity, reason }) {
 }
 
 export const inventoryService = {
-  listInventory: (fallback) =>
-    callAdminEndpointOrFallback({
+  listInventory: (options = {}) =>
+    callAdminEndpoint({
       domain: 'inventory',
       action: 'list',
-      localFallback: fallback,
+      ...options,
     }),
 
-  adjustStock: (productId, payload) =>
-    callAdminEndpointOrFallback({
+  adjustStock: (productId, payload, options = {}) =>
+    callAdminEndpoint({
       domain: 'inventory',
       action: 'adjustStock',
       method: 'PATCH',
       pathParams: { id: productId },
       body: payload,
-      localFallback: () => ({ productId, ...payload }),
+      ...options,
     }),
 
-  listStockMovements: (fallback) =>
-    callAdminEndpointOrFallback({
+  listStockMovements: (options = {}) =>
+    callAdminEndpoint({
       domain: 'inventory',
       action: 'movements',
-      localFallback: fallback,
+      ...options,
     }),
 };

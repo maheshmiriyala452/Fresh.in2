@@ -11,26 +11,80 @@
 
 export const AUTH_API_CONFIG = {
   baseUrl: (process.env.EXPO_PUBLIC_AUTH_API_URL || '').trim(),
-  // BACKEND INTEGRATION POINT: Populate endpoint paths once shared by the backend team.
+  // BACKEND INTEGRATION POINT: Populate endpoint paths once confirmed with Ashish (backend developer).
   endpoints: {
     register: null,
     login: null,
     logout: null,
     getCurrentUser: null,
+    requestPasswordReset: null, // Suggested: '/auth/forgot-password'
+    verifyResetToken: null,     // Suggested: '/auth/verify-reset-token'
+    resetPassword: null,        // Suggested: '/auth/reset-password'
   },
   // Pending security alignment with backend team before persisting any session token locally.
   tokenStorageStrategy: 'PENDING_CONFIRMATION',
 };
 
-export function isAuthEndpointConfigured(endpointKey) {
-  const baseUrl = AUTH_API_CONFIG.baseUrl;
-  const endpointPath = AUTH_API_CONFIG.endpoints?.[endpointKey];
+export const PASSWORD_RESET_LINK_POLICY = {
+  tokenExpiryMinutes: 15,
+  requestCooldownSeconds: 60,
+};
+
+export function isAuthEndpointConfigured(endpointKey, config = AUTH_API_CONFIG) {
+  const baseUrl = config?.baseUrl;
+  const endpointPath = config?.endpoints?.[endpointKey];
   return Boolean(
     baseUrl &&
       (baseUrl.startsWith('https://') || baseUrl.startsWith('http://')) &&
       typeof endpointPath === 'string' &&
       endpointPath.trim().length > 0
   );
+}
+
+function buildAuthUrl(endpointKey, config = AUTH_API_CONFIG) {
+  if (!isAuthEndpointConfigured(endpointKey, config)) return null;
+  const base = String(config.baseUrl).replace(/\/$/, '');
+  const path = String(config.endpoints[endpointKey]).trim();
+  return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`;
+}
+
+export function validateEmailFormat(email) {
+  const cleanEmail = String(email || '').trim();
+  if (!cleanEmail) {
+    return { isValid: false, error: 'Registered email address is required.', cleanEmail };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return {
+      isValid: false,
+      error: 'Enter a valid email address (e.g. name@example.com).',
+      cleanEmail,
+    };
+  }
+  return { isValid: true, error: null, cleanEmail };
+}
+
+export function validateResetPasswordForm({ newPassword, confirmPassword }) {
+  const errors = {};
+  const pass = String(newPassword || '');
+  const confirm = String(confirmPassword || '');
+
+  if (!pass) {
+    errors.newPassword = 'New password is required.';
+  } else if (pass.length < 8 || !/[A-Za-z]/.test(pass) || !/\d/.test(pass)) {
+    errors.newPassword =
+      'Password must be at least 8 characters and include both letters and numbers.';
+  }
+
+  if (!confirm) {
+    errors.confirmPassword = 'Please confirm your new password.';
+  } else if (confirm !== pass) {
+    errors.confirmPassword = 'New password and confirm password do not match.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
 }
 
 export function validateLoginForm({ identifier, password }) {
@@ -223,6 +277,306 @@ export const authService = {
     }
 
     return buildPendingBackendResponse('getCurrentUser');
+  },
+
+  /**
+   * BACKEND INTEGRATION POINT: Request Email Password Reset Link
+   * Never exposes whether an email is registered through differing responses.
+   * Rate-limited on server (HTTP 429) and never simulates email delivery locally.
+   */
+  requestPasswordReset: async ({
+    email,
+    config = AUTH_API_CONFIG,
+    fetchImpl = typeof fetch === 'function' ? fetch : null,
+  }) => {
+    const emailCheck = validateEmailFormat(email);
+    if (!emailCheck.isValid) {
+      return {
+        ok: false,
+        sent: false,
+        pendingBackendIntegration: false,
+        validationErrors: { email: emailCheck.error },
+        error: emailCheck.error,
+      };
+    }
+
+    if (!isAuthEndpointConfigured('requestPasswordReset', config)) {
+      return {
+        ok: false,
+        sent: false,
+        pendingBackendIntegration: true,
+        error:
+          'Password reset email delivery is not connected yet. The backend forgot-password API endpoint must be configured first.',
+      };
+    }
+
+    if (typeof fetchImpl !== 'function') {
+      return {
+        ok: false,
+        sent: false,
+        pendingBackendIntegration: false,
+        error: 'Network client is unavailable in this environment.',
+      };
+    }
+
+    try {
+      const response = await fetchImpl(buildAuthUrl('requestPasswordReset', config), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ email: emailCheck.cleanEmail }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      const data = payload.data ?? payload;
+
+      if (response.status === 429 || String(data.code || payload.code || '').toUpperCase() === 'RATE_LIMITED') {
+        const retryAfterSeconds = Number(
+          data.retryAfterSeconds || response.headers?.get?.('Retry-After') || PASSWORD_RESET_LINK_POLICY.requestCooldownSeconds
+        );
+        return {
+          ok: false,
+          sent: false,
+          rateLimited: true,
+          retryAfterSeconds,
+          pendingBackendIntegration: false,
+          error:
+            payload.error ||
+            payload.message ||
+            `Too many password reset requests. Please wait ${retryAfterSeconds} seconds before trying again.`,
+        };
+      }
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          sent: false,
+          pendingBackendIntegration: false,
+          error:
+            payload.error ||
+            payload.message ||
+            'Unable to process your reset request right now. Please try again.',
+        };
+      }
+
+      return {
+        ok: true,
+        sent: true,
+        pendingBackendIntegration: false,
+        message: 'If an account exists with this email, you will receive a password reset link.',
+      };
+    } catch (_err) {
+      return {
+        ok: false,
+        sent: false,
+        pendingBackendIntegration: false,
+        error: 'Unable to reach the Fresh.in authentication server. Please try again shortly.',
+      };
+    }
+  },
+
+  /**
+   * BACKEND INTEGRATION POINT: Validate Email Reset Link Token
+   * Always validates the token server-side before showing New Password inputs.
+   * Explicitly handles invalid, expired, reused, and rate-limited tokens.
+   */
+  verifyResetToken: async ({
+    token,
+    config = AUTH_API_CONFIG,
+    fetchImpl = typeof fetch === 'function' ? fetch : null,
+  }) => {
+    const cleanToken = String(token || '').trim();
+    if (!cleanToken) {
+      return {
+        ok: false,
+        valid: false,
+        pendingBackendIntegration: false,
+        errorCode: 'TOKEN_MISSING',
+        error: 'Password reset token is missing. Please request a new reset link.',
+      };
+    }
+
+    if (!isAuthEndpointConfigured('verifyResetToken', config)) {
+      return {
+        ok: false,
+        valid: false,
+        pendingBackendIntegration: true,
+        errorCode: 'PENDING_BACKEND',
+        error:
+          'Reset-link verification is not connected yet because the backend verify-reset-token API endpoint is pending.',
+      };
+    }
+
+    if (typeof fetchImpl !== 'function') {
+      return {
+        ok: false,
+        valid: false,
+        pendingBackendIntegration: false,
+        errorCode: 'NETWORK_UNAVAILABLE',
+        error: 'Network client is unavailable in this environment.',
+      };
+    }
+
+    try {
+      const response = await fetchImpl(buildAuthUrl('verifyResetToken', config), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ token: cleanToken }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      const data = payload.data ?? payload;
+      const errCode = String(data.code || payload.code || '').toUpperCase();
+      const isValidToken = Boolean(response.ok && (data.valid === true || payload.valid === true));
+
+      if (!isValidToken) {
+        const isRateLimited = response.status === 429 || errCode === 'RATE_LIMITED';
+        const isExpired = response.status === 410 || errCode === 'TOKEN_EXPIRED';
+        const isUsed = response.status === 409 || errCode === 'TOKEN_USED';
+        let friendly = payload.error || payload.message;
+        if (!friendly) {
+          if (isRateLimited) {
+            friendly = 'Too many verification attempts. Please try again later.';
+          } else if (isExpired) {
+            friendly = 'This password reset link has expired. Please request a new reset link.';
+          } else if (isUsed) {
+            friendly = 'This password reset link has already been used. Please request a new reset link.';
+          } else {
+            friendly = 'This password reset link is invalid. Please request a new reset link.';
+          }
+        }
+        return {
+          ok: false,
+          valid: false,
+          pendingBackendIntegration: false,
+          errorCode:
+            errCode ||
+            (isRateLimited
+              ? 'RATE_LIMITED'
+              : isExpired
+                ? 'TOKEN_EXPIRED'
+                : isUsed
+                  ? 'TOKEN_USED'
+                  : 'TOKEN_INVALID'),
+          error: friendly,
+        };
+      }
+
+      return {
+        ok: true,
+        valid: true,
+        pendingBackendIntegration: false,
+        token: cleanToken,
+      };
+    } catch (_err) {
+      return {
+        ok: false,
+        valid: false,
+        pendingBackendIntegration: false,
+        errorCode: 'NETWORK_ERROR',
+        error: 'Unable to validate reset link right now. Please check your connection.',
+      };
+    }
+  },
+
+  /**
+   * BACKEND INTEGRATION POINT: Complete Password Reset with Verified Reset Token
+   * Requires a valid server-verified token in memory. Never stores tokens or passwords locally.
+   */
+  resetPassword: async ({
+    token,
+    resetToken,
+    newPassword,
+    confirmPassword,
+    config = AUTH_API_CONFIG,
+    fetchImpl = typeof fetch === 'function' ? fetch : null,
+  }) => {
+    const cleanToken = String(token || resetToken || '').trim();
+    if (!cleanToken) {
+      return {
+        ok: false,
+        pendingBackendIntegration: false,
+        requiresVerification: true,
+        errorCode: 'TOKEN_MISSING',
+        error: 'A valid password reset link is required before changing your password.',
+      };
+    }
+
+    const validation = validateResetPasswordForm({ newPassword, confirmPassword });
+    if (!validation.isValid) {
+      return {
+        ok: false,
+        pendingBackendIntegration: false,
+        validationErrors: validation.errors,
+        error: 'Please fix the highlighted password fields.',
+      };
+    }
+
+    if (!isAuthEndpointConfigured('resetPassword', config)) {
+      return {
+        ok: false,
+        pendingBackendIntegration: true,
+        error:
+          'Backend password-reset API is not connected yet. Password was not changed.',
+      };
+    }
+
+    if (typeof fetchImpl !== 'function') {
+      return {
+        ok: false,
+        pendingBackendIntegration: false,
+        error: 'Network client is unavailable in this environment.',
+      };
+    }
+
+    try {
+      const response = await fetchImpl(buildAuthUrl('resetPassword', config), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          token: cleanToken,
+          newPassword: String(newPassword),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      const data = payload.data ?? payload;
+      const errCode = String(data.code || payload.code || '').toUpperCase();
+
+      if (!response.ok) {
+        const tokenRejected =
+          response.status === 401 ||
+          response.status === 404 ||
+          response.status === 409 ||
+          response.status === 410 ||
+          errCode === 'TOKEN_INVALID' ||
+          errCode === 'TOKEN_EXPIRED' ||
+          errCode === 'TOKEN_USED';
+        return {
+          ok: false,
+          pendingBackendIntegration: false,
+          requiresVerification: tokenRejected,
+          errorCode: errCode || (tokenRejected ? 'TOKEN_REJECTED' : 'RESET_FAILED'),
+          error:
+            payload.error ||
+            payload.message ||
+            (tokenRejected
+              ? 'This password reset link is invalid, expired, or already used. Please request a new reset link.'
+              : 'Unable to reset your password right now.'),
+        };
+      }
+
+      return {
+        ok: true,
+        pendingBackendIntegration: false,
+        message: 'Your password has been changed successfully.',
+      };
+    } catch (_err) {
+      return {
+        ok: false,
+        pendingBackendIntegration: false,
+        error: 'Unable to connect to the authentication server to update your password.',
+      };
+    }
   },
 };
 

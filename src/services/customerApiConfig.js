@@ -24,6 +24,9 @@ export const CUSTOMER_API_CONFIG = {
       login: null,
       logout: null,
       getCurrentUser: null,
+      requestPasswordReset: null,
+      verifyResetToken: null,
+      resetPassword: null,
     },
     products: {
       list: null,

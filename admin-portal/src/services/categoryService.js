@@ -1,4 +1,4 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export function validateCategoryForm(form) {
   const errors = {};
@@ -12,31 +12,35 @@ export function validateCategoryForm(form) {
 }
 
 export const categoryService = {
-  listCategories: (fallback) =>
-    callAdminEndpointOrFallback({ domain: 'categories', action: 'list', localFallback: fallback }),
-  createCategory: (data) =>
-    callAdminEndpointOrFallback({
+  listCategories: (options = {}) =>
+    callAdminEndpoint({
+      domain: 'categories',
+      action: 'list',
+      ...options,
+    }),
+  createCategory: (data, options = {}) =>
+    callAdminEndpoint({
       domain: 'categories',
       action: 'create',
       method: 'POST',
       body: data,
-      localFallback: () => data,
+      ...options,
     }),
-  updateCategory: (id, patch) =>
-    callAdminEndpointOrFallback({
+  updateCategory: (id, patch, options = {}) =>
+    callAdminEndpoint({
       domain: 'categories',
       action: 'update',
       method: 'PATCH',
       pathParams: { id },
       body: patch,
-      localFallback: () => ({ id, ...patch }),
+      ...options,
     }),
-  deleteCategory: (id) =>
-    callAdminEndpointOrFallback({
+  deleteCategory: (id, options = {}) =>
+    callAdminEndpoint({
       domain: 'categories',
       action: 'remove',
       method: 'DELETE',
       pathParams: { id },
-      localFallback: () => ({ id, deleted: true }),
+      ...options,
     }),
 };

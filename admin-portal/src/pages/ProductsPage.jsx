@@ -43,14 +43,16 @@ const EMPTY_FORM = {
 export default function ProductsPage() {
   const {
     products,
+    domainStatus,
     catalogLoading,
     catalogError,
-    backendConnected,
     refreshBackendData,
     addProduct,
     updateProduct,
     deleteProduct,
   } = useAdmin();
+  const productsStatus = domainStatus.products;
+  const productsReady = productsStatus.status === 'ready';
 
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('All');
@@ -186,12 +188,12 @@ export default function ProductsPage() {
           <div>
             <h2 className="text-base font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
               <Apple className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
-              Produce Catalog ({filteredProducts.length})
+              Produce Catalog {productsReady ? `(${filteredProducts.length})` : ''}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {backendConnected
+              {productsReady
                 ? 'Synced with Fresh.in Backend API • Updates reflect on Customer Portal'
-                : 'Local frontend preview mode — backend product API required to sync with Customer Portal'}
+                : 'Backend Products API integration is pending'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -208,7 +210,8 @@ export default function ProductsPage() {
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] text-white text-sm font-bold shadow-sm transition-colors"
+              disabled={!productsReady}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition-colors"
             >
               <Plus className="w-4 h-4" />
               Add Product
@@ -216,97 +219,97 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {/* Backend integration honesty banner when product API is unconfigured */}
-        {!backendConnected && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 font-medium">
-            Backend product update API is not configured yet. Price and catalog edits update local preview state only and will not sync to the Customer Portal until connected.
-          </div>
-        )}
+        {/* Filters Row (only shown when live catalog loaded) */}
+        {productsReady && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search ID (e.g. f1), name, category..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c] focus:outline-none focus:ring-2 focus:ring-[#1b7a22]"
+              />
+            </div>
 
-        {/* Filters Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search ID (e.g. f1), name, category..."
-              value={search}
+            <select
+              value={groupFilter}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setGroupFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c] focus:outline-none focus:ring-2 focus:ring-[#1b7a22]"
-            />
+              className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+            >
+              <option value="All">All Groups (Fruits & Veg)</option>
+              <option value="Fruits">Fruits</option>
+              <option value="Vegetables">Vegetables</option>
+            </select>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+            >
+              <option value="All">All Categories</option>
+              {uniqueCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+            >
+              <option value="All">All Availability</option>
+              <option value="In Stock">In Stock</option>
+              <option value="Low Stock">Low Stock</option>
+              <option value="Out of Stock">Out of Stock</option>
+            </select>
           </div>
-
-          <select
-            value={groupFilter}
-            onChange={(e) => {
-              setGroupFilter(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-          >
-            <option value="All">All Groups (Fruits & Veg)</option>
-            <option value="Fruits">Fruits</option>
-            <option value="Vegetables">Vegetables</option>
-          </select>
-
-          <select
-            value={categoryFilter}
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-          >
-            <option value="All">All Categories</option>
-            {uniqueCategories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-          >
-            <option value="All">All Availability</option>
-            <option value="In Stock">In Stock</option>
-            <option value="Low Stock">Low Stock</option>
-            <option value="Out of Stock">Out of Stock</option>
-          </select>
-        </div>
+        )}
       </div>
 
-      {/* Loading / Error / Table */}
-      {catalogLoading && products.length === 0 ? (
-        <StateBanner type="loading" title="Loading Catalog from Backend" message="Fetching SQLite product records..." />
-      ) : catalogError && products.length === 0 ? (
+      {/* Loading / Error / Pending / Empty / Table */}
+      {productsStatus.status === 'loading' ? (
+        <StateBanner type="loading" title="Loading Catalog from Backend" message="Fetching product catalog records..." />
+      ) : productsStatus.status === 'error' || (catalogError && !productsReady) ? (
         <StateBanner
           type="error"
           title="Unable to load backend products"
-          message={catalogError}
-          action={
-            <button
-              type="button"
-              onClick={refreshBackendData}
-              className="px-4 py-2 rounded-xl bg-[#1b7a22] text-white text-xs font-bold"
-            >
-              Retry Connection
-            </button>
-          }
+          message={productsStatus.error || catalogError}
+          onRetry={refreshBackendData}
+        />
+      ) : !productsReady ? (
+        <StateBanner
+          type="unavailable"
+          title="Backend API integration is pending."
+          message="Product catalog management will activate automatically once the backend Products API endpoint is connected."
+          onRetry={refreshBackendData}
+        />
+      ) : products.length === 0 ? (
+        <StateBanner
+          type="empty"
+          title="No products in catalog yet."
+          message="Add fresh fruits or vegetables using Add Product once ready."
         />
       ) : pagedItems.length === 0 ? (
         <StateBanner
           type="empty"
           title="No products match your filter"
-          message="Try searching by product ID (such as f1) or clearing category filters."
+          message="Try searching by product ID or clearing category filters."
         />
       ) : (
         <div className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-4 shadow-card">
@@ -402,9 +405,9 @@ export default function ProductsPage() {
         open={modalOpen}
         title={editingId ? `Edit Product (${editingId})` : 'Add New Product'}
         subtitle={
-          backendConnected
+          productsReady
             ? 'Changes save directly to the Fresh.in backend API'
-            : 'Frontend preview only — connect backend product API to persist and sync changes'
+            : 'Backend Products API integration is pending'
         }
         onClose={() => setModalOpen(false)}
         maxWidth="max-w-2xl"
@@ -594,11 +597,7 @@ export default function ProductsPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Product"
-        message={
-          backendConnected
-            ? `Remove "${deleteTarget?.name}" (${deleteTarget?.id}) from the Fresh.in database?`
-            : `Remove "${deleteTarget?.name}" (${deleteTarget?.id}) from local frontend preview?`
-        }
+        message={`Remove "${deleteTarget?.name}" (${deleteTarget?.id}) from the Fresh.in catalog?`}
         confirmLabel="Delete Product"
         onConfirm={async () => {
           await deleteProduct(deleteTarget.id);

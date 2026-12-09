@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Settings, User, Lock, Store, MapPin, Sun, Moon, LogOut } from 'lucide-react';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import StateBanner from '../components/common/StateBanner';
 import { useAdmin } from '../context/AdminContext';
 import { settingsService, validatePasswordChange } from '../services/settingsService';
 
@@ -10,26 +11,56 @@ export default function SettingsPage() {
     toggleTheme,
     adminProfile,
     storeSettings,
+    domainStatus,
+    refreshBackendData,
     saveAdminProfile,
     saveStoreSettings,
     logoutAdmin,
     showToast,
   } = useAdmin();
+  const settingsReady = domainStatus.settings.status === 'ready' && Boolean(storeSettings);
 
   const [profileForm, setProfileForm] = useState({
-    fullName: adminProfile.fullName,
-    email: adminProfile.email,
-    mobile: adminProfile.mobile,
-    role: adminProfile.role,
+    fullName: adminProfile.fullName || '',
+    email: adminProfile.email || '',
+    mobile: adminProfile.mobile || '',
+    role: adminProfile.role || '',
   });
 
   const [storeForm, setStoreForm] = useState({
-    storeName: storeSettings.storeName,
-    supportEmail: storeSettings.supportEmail,
-    supportPhone: storeSettings.supportPhone,
-    freeDeliveryThreshold: String(storeSettings.freeDeliveryThreshold),
-    standardDeliveryFee: String(storeSettings.standardDeliveryFee),
+    storeName: storeSettings?.storeName || '',
+    supportEmail: storeSettings?.supportEmail || '',
+    supportPhone: storeSettings?.supportPhone || '',
+    freeDeliveryThreshold: storeSettings?.freeDeliveryThreshold ? String(storeSettings.freeDeliveryThreshold) : '',
+    standardDeliveryFee: storeSettings?.standardDeliveryFee ? String(storeSettings.standardDeliveryFee) : '',
   });
+
+  useEffect(() => {
+    setProfileForm({
+      fullName: adminProfile.fullName || '',
+      email: adminProfile.email || '',
+      mobile: adminProfile.mobile || '',
+      role: adminProfile.role || '',
+    });
+  }, [adminProfile]);
+
+  useEffect(() => {
+    if (storeSettings) {
+      setStoreForm({
+        storeName: storeSettings.storeName || '',
+        supportEmail: storeSettings.supportEmail || '',
+        supportPhone: storeSettings.supportPhone || '',
+        freeDeliveryThreshold:
+          storeSettings.freeDeliveryThreshold !== undefined
+            ? String(storeSettings.freeDeliveryThreshold)
+            : '',
+        standardDeliveryFee:
+          storeSettings.standardDeliveryFee !== undefined
+            ? String(storeSettings.standardDeliveryFee)
+            : '',
+      });
+    }
+  }, [storeSettings]);
 
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
@@ -221,63 +252,71 @@ export default function SettingsPage() {
         </form>
 
         {/* Store Information */}
-        <form
-          onSubmit={handleStoreSave}
-          className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-5 shadow-card space-y-4"
-        >
+        <div className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-5 shadow-card space-y-4">
           <h3 className="text-sm font-extrabold text-[#0d3c0e] dark:text-white flex items-center gap-2">
             <Store className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
             Store Information & Delivery Charges
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-            <div>
-              <label className="block font-bold mb-1">Store Name</label>
-              <input
-                type="text"
-                value={storeForm.storeName}
-                onChange={(e) => setStoreForm((p) => ({ ...p, storeName: e.target.value }))}
-                className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Support Email</label>
-              <input
-                type="email"
-                value={storeForm.supportEmail}
-                onChange={(e) => setStoreForm((p) => ({ ...p, supportEmail: e.target.value }))}
-                className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Free Delivery Threshold (₹)</label>
-              <input
-                type="number"
-                value={storeForm.freeDeliveryThreshold}
-                onChange={(e) =>
-                  setStoreForm((p) => ({ ...p, freeDeliveryThreshold: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Standard Delivery Fee (₹)</label>
-              <input
-                type="number"
-                value={storeForm.standardDeliveryFee}
-                onChange={(e) =>
-                  setStoreForm((p) => ({ ...p, standardDeliveryFee: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] text-white text-xs font-bold"
-          >
-            Save Store Configuration
-          </button>
-        </form>
+          {!settingsReady ? (
+            <StateBanner
+              type="unavailable"
+              title="Store Settings API Pending"
+              message="Verified store info and delivery thresholds will load once the backend Settings API is connected."
+              onRetry={refreshBackendData}
+            />
+          ) : (
+            <form onSubmit={handleStoreSave} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div>
+                  <label className="block font-bold mb-1">Store Name</label>
+                  <input
+                    type="text"
+                    value={storeForm.storeName}
+                    onChange={(e) => setStoreForm((p) => ({ ...p, storeName: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Support Email</label>
+                  <input
+                    type="email"
+                    value={storeForm.supportEmail}
+                    onChange={(e) => setStoreForm((p) => ({ ...p, supportEmail: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Free Delivery Threshold (₹)</label>
+                  <input
+                    type="number"
+                    value={storeForm.freeDeliveryThreshold}
+                    onChange={(e) =>
+                      setStoreForm((p) => ({ ...p, freeDeliveryThreshold: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Standard Delivery Fee (₹)</label>
+                  <input
+                    type="number"
+                    value={storeForm.standardDeliveryFee}
+                    onChange={(e) =>
+                      setStoreForm((p) => ({ ...p, standardDeliveryFee: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] text-white text-xs font-bold"
+              >
+                Save Store Configuration
+              </button>
+            </form>
+          )}
+        </div>
 
         {/* Market / Location & Theme Preferences */}
         <div className="rounded-2xl bg-white dark:bg-[#132016] border border-[#e3eee0] dark:border-[#223626] p-5 shadow-card space-y-5">
@@ -310,32 +349,42 @@ export default function SettingsPage() {
               <MapPin className="w-4 h-4 text-[#1b7a22] dark:text-[#d2fb64]" />
               Active Market & Mandi Locations
             </h3>
-            <div className="space-y-2">
-              {storeSettings.markets.map((m) => (
-                <div
-                  key={m.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f8fcf6] dark:bg-[#18281c] border border-[#e3eee0] dark:border-[#243829] text-xs"
-                >
-                  <div>
-                    <p className="font-bold">{m.label}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {m.hub} • {m.partnersCount} riders
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleMarketHub(m.id)}
-                    className={`px-2.5 py-1 rounded-full font-bold ${
-                      m.active
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                        : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
+            {!settingsReady || !Array.isArray(storeSettings?.markets) ? (
+              <StateBanner
+                type="unavailable"
+                title="Market Hubs Unavailable"
+                message="Configured delivery hubs will display once the Settings API is connected."
+              />
+            ) : storeSettings.markets.length === 0 ? (
+              <StateBanner type="empty" title="No market hubs configured yet." />
+            ) : (
+              <div className="space-y-2">
+                {storeSettings.markets.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f8fcf6] dark:bg-[#18281c] border border-[#e3eee0] dark:border-[#243829] text-xs"
                   >
-                    {m.active ? 'Active' : 'Paused'}
-                  </button>
-                </div>
-              ))}
-            </div>
+                    <div>
+                      <p className="font-bold">{m.label}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {m.hub} {m.partnersCount ? `• ${m.partnersCount} riders` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleMarketHub(m.id)}
+                      className={`px-2.5 py-1 rounded-full font-bold ${
+                        m.active
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {m.active ? 'Active' : 'Paused'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

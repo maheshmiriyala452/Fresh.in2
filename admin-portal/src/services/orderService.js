@@ -1,4 +1,4 @@
-import { callAdminEndpointOrFallback } from './adminApiConfig.js';
+import { callAdminEndpoint } from './adminApiConfig.js';
 
 export const ORDER_STATUS_FILTERS = [
   'All Orders',
@@ -12,24 +12,28 @@ export const ORDER_STATUS_FILTERS = [
 ];
 
 export const orderService = {
-  listOrders: (fallback) =>
-    callAdminEndpointOrFallback({ domain: 'orders', action: 'list', localFallback: fallback }),
+  listOrders: (options = {}) =>
+    callAdminEndpoint({
+      domain: 'orders',
+      action: 'list',
+      ...options,
+    }),
 
-  getOrderDetail: (id, fallback) =>
-    callAdminEndpointOrFallback({
+  getOrderDetail: (id, options = {}) =>
+    callAdminEndpoint({
       domain: 'orders',
       action: 'detail',
       pathParams: { id },
-      localFallback: fallback,
+      ...options,
     }),
 
-  updateOrderStatus: (id, orderStatus) =>
-    callAdminEndpointOrFallback({
+  updateOrderStatus: (id, orderStatus, options = {}) =>
+    callAdminEndpoint({
       domain: 'orders',
       action: 'updateStatus',
       method: 'PATCH',
       pathParams: { id },
       body: { orderStatus },
-      localFallback: () => ({ id, orderStatus }),
+      ...options,
     }),
 };

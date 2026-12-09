@@ -57,6 +57,11 @@ export const ADMIN_API_CONFIG = {
       adjustStock: null,
       movements: null,
     },
+    payments: {
+      list: null,
+      detail: null,
+      status: null,
+    },
     coupons: {
       list: null,
       create: null,
@@ -219,23 +224,4 @@ export async function callAdminEndpoint({
   }
 }
 
-export async function callAdminEndpointOrFallback({
-  domain,
-  action,
-  method = 'GET',
-  body = null,
-  pathParams = {},
-  localFallback,
-}) {
-  if (!isAdminEndpointConfigured(domain, action)) {
-    const data = typeof localFallback === 'function' ? localFallback() : localFallback;
-    return {
-      ok: true,
-      source: 'local_mock',
-      pendingBackendIntegration: true,
-      data,
-    };
-  }
-
-  return callAdminEndpoint({ domain, action, method, body, pathParams });
-}
+export default ADMIN_API_CONFIG;
