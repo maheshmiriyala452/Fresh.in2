@@ -10,7 +10,12 @@
  */
 
 export const AUTH_API_CONFIG = {
-  baseUrl: (process.env.EXPO_PUBLIC_AUTH_API_URL || '').trim(),
+  baseUrl: (
+    process.env.EXPO_PUBLIC_AUTH_API_URL ||
+    process.env.EXPO_PUBLIC_CUSTOMER_API_URL ||
+    process.env.EXPO_PUBLIC_CATALOG_API_URL ||
+    ''
+  ).trim(),
   // BACKEND INTEGRATION POINT: Populate endpoint paths once confirmed with Ashish (backend developer).
   endpoints: {
     register: null,
