@@ -149,12 +149,27 @@ export function normalizeProductRecord(raw, locationId = DEFAULT_MARKET_ID) {
     isBestSeller: Boolean(raw.isBestSeller ?? raw.is_best_seller),
     isImported,
     marketListings: raw.marketListings || null,
-    availability: raw.availability || 'In Stock',
+    isActive:
+      raw.isActive !== undefined && raw.isActive !== null
+        ? Boolean(raw.isActive)
+        : !['inactive', 'deactivated'].includes(
+            String(raw.status || raw.availability || '').toLowerCase()
+          ),
+    availability:
+      raw.isActive === false ||
+      ['inactive', 'deactivated'].includes(String(raw.status || raw.availability || '').toLowerCase())
+        ? 'Deactivated'
+        : raw.availability || 'In Stock',
     available: raw.available,
     isAvailableInLocation:
-      raw.isAvailableInLocation !== undefined
+      (raw.isActive !== undefined && raw.isActive !== null
+        ? Boolean(raw.isActive)
+        : !['inactive', 'deactivated'].includes(
+            String(raw.status || raw.availability || '').toLowerCase()
+          )) &&
+      (raw.isAvailableInLocation !== undefined
         ? Boolean(raw.isAvailableInLocation)
-        : raw.availability !== 'Unavailable' && raw.available !== false,
+        : raw.availability !== 'Unavailable' && raw.available !== false),
     stockQuantity: raw.stockQuantity !== undefined ? Number(raw.stockQuantity) : null,
     listingId: raw.listingId || null,
     supplierId: raw.supplierId || null,
@@ -355,7 +370,7 @@ export const productService = {
     const rawList = Array.isArray(payload.data) ? payload.data : [];
     const items = deduplicateProducts(
       rawList.map((item) => normalizeProductRecord(item, locationId)).filter(Boolean)
-    );
+    ).filter((item) => item.isActive !== false && item.isAvailableInLocation !== false);
 
     return {
       items,

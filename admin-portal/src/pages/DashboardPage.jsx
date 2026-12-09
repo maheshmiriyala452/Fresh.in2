@@ -139,7 +139,9 @@ export default function DashboardPage() {
           value={formatKpiValue(dashboardStats.totalProducts, dashboardStats.productsStatus)}
           subtitle={getKpiSubtitle(
             dashboardStats.productsStatus,
-            'Verified catalog SKUs',
+            domainStatus.products.readOnly
+              ? 'Shared canonical catalog (read-only)'
+              : 'Verified backend SKUs',
             'Products API pending'
           )}
           icon={Apple}

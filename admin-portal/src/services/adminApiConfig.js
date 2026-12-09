@@ -33,6 +33,7 @@ export const ADMIN_API_CONFIG = {
       list: null,
       create: null,
       update: null,
+      toggleStatus: null,
       remove: null,
       uploadImage: null,
     },

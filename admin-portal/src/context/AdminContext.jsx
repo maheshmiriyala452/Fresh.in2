@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { isAdminBackendConfigured } from '../services/adminApiConfig.js';
 import { adminAuthService } from '../services/adminAuthService.js';
-import { productService, normalizeBackendProduct } from '../services/productService.js';
+import {
+  productService,
+  normalizeBackendProduct,
+  normalizeCanonicalCatalog,
+} from '../services/productService.js';
+import canonicalCatalog from '../../../src/data/catalog.json';
 import { categoryService } from '../services/categoryService.js';
 import { orderService } from '../services/orderService.js';
 import { customerService } from '../services/customerService.js';
@@ -70,6 +75,8 @@ export function AdminProvider({ children }) {
   const [backendConnected, setBackendConnected] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
+  const [productsReadOnly, setProductsReadOnly] = useState(true);
+  const [productsSource, setProductsSource] = useState('canonical_catalog');
 
   // Clean unpopulated defaults (zero mock data in production views)
   const [adminProfile, setAdminProfile] = useState(DEFAULT_ADMIN_PROFILE);
@@ -177,7 +184,35 @@ export function AdminProvider({ children }) {
         settingsService.getSettings(requestOptions),
       ]);
 
-      setProducts(prodRes.ok ? prodRes.data || [] : []);
+      let productsDomainStatus;
+      if (prodRes.ok) {
+        setProducts(prodRes.data || []);
+        setProductsReadOnly(false);
+        setProductsSource('backend');
+        productsDomainStatus = {
+          ...toDomainStatus(prodRes, 'Products'),
+          source: 'backend',
+          readOnly: false,
+        };
+      } else if (prodRes.pendingBackendIntegration) {
+        const canonicalProducts = normalizeCanonicalCatalog(canonicalCatalog);
+        setProducts(canonicalProducts);
+        setProductsReadOnly(true);
+        setProductsSource('canonical_catalog');
+        productsDomainStatus = {
+          status: 'ready',
+          source: 'canonical_catalog',
+          readOnly: true,
+          pendingBackendIntegration: true,
+          error: prodRes.error || 'Products backend API integration is pending.',
+          lastSyncedAt: null,
+        };
+      } else {
+        setProducts([]);
+        setProductsReadOnly(true);
+        setProductsSource('error');
+        productsDomainStatus = toDomainStatus(prodRes, 'Products');
+      }
       setCategories(
         catRes.ok && Array.isArray(catRes.data) ? catRes.data : []
       );
@@ -231,7 +266,7 @@ export function AdminProvider({ children }) {
       }
 
       const nextStatus = {
-        products: toDomainStatus(prodRes, 'Products'),
+        products: productsDomainStatus,
         categories: toDomainStatus(catRes, 'Categories'),
         orders: toDomainStatus(ordRes, 'Orders'),
         customers: toDomainStatus(custRes, 'Customers'),
@@ -248,7 +283,9 @@ export function AdminProvider({ children }) {
       };
 
       setDomainStatus(nextStatus);
-      const anyConnected = Object.values(nextStatus).some((s) => s.status === 'ready');
+      const anyConnected = Object.values(nextStatus).some(
+        (s) => s.status === 'ready' && !s.pendingBackendIntegration
+      );
       setBackendConnected(anyConnected);
       if (!prodRes.ok && !prodRes.pendingBackendIntegration) {
         setCatalogError(prodRes.error || 'Unable to synchronize catalog with backend.');
@@ -368,8 +405,18 @@ export function AdminProvider({ children }) {
     [showToast]
   );
 
+  const assertProductsWritable = useCallback(() => {
+    if (productsReadOnly) {
+      const msg =
+        'Backend Products API integration is pending. Add, Edit, Price, Stock, and Activate/Deactivate changes require backend connection.';
+      showToast(msg, 'info');
+      throw new Error(msg);
+    }
+  }, [productsReadOnly, showToast]);
+
   const addProduct = useCallback(
     async (form) => {
+      assertProductsWritable();
       let resolvedImageUrl = form.imageUrl || null;
       if (typeof form.image === 'string' && form.image.startsWith('data:image/')) {
         resolvedImageUrl = await productService.uploadImage({
@@ -388,11 +435,12 @@ export function AdminProvider({ children }) {
       showToast(`Added "${res.data?.name || form.name}" to catalog`);
       return res.data;
     },
-    [assertBackendAction, loadLiveBackendData, showToast]
+    [assertProductsWritable, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const updateProduct = useCallback(
     async (id, patch) => {
+      assertProductsWritable();
       let resolvedImageUrl = patch.imageUrl;
       if (typeof patch.image === 'string' && patch.image.startsWith('data:image/')) {
         resolvedImageUrl = await productService.uploadImage({
@@ -414,11 +462,29 @@ export function AdminProvider({ children }) {
       showToast(`Saved "${res.data?.name || patch.name}" to backend`);
       return res.data;
     },
-    [assertBackendAction, loadLiveBackendData, showToast]
+    [assertProductsWritable, assertBackendAction, loadLiveBackendData, showToast]
+  );
+
+  const toggleProductStatus = useCallback(
+    async (id, nextIsActive) => {
+      assertProductsWritable();
+      const target = products.find((p) => p.id === id);
+      const res = assertBackendAction(
+        await productService.toggleProductStatus(id, nextIsActive),
+        'Products status update endpoint is pending backend integration.'
+      );
+      await loadLiveBackendData();
+      showToast(
+        `${nextIsActive ? 'Activated' : 'Deactivated'} "${res.data?.name || target?.name || id}"`
+      );
+      return res.data;
+    },
+    [assertProductsWritable, products, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const deleteProduct = useCallback(
     async (id) => {
+      assertProductsWritable();
       const target = products.find((p) => p.id === id);
       assertBackendAction(
         await productService.deleteProduct(id),
@@ -427,7 +493,7 @@ export function AdminProvider({ children }) {
       await loadLiveBackendData();
       showToast(`Deleted "${target?.name || id}"`, 'info');
     },
-    [products, assertBackendAction, loadLiveBackendData, showToast]
+    [assertProductsWritable, products, assertBackendAction, loadLiveBackendData, showToast]
   );
 
   const addCategory = useCallback(
@@ -606,6 +672,8 @@ export function AdminProvider({ children }) {
     backendConnected,
     catalogLoading,
     catalogError,
+    productsReadOnly,
+    productsSource,
     domainStatus,
     refreshBackendData: loadLiveBackendData,
     adminProfile,
@@ -626,6 +694,7 @@ export function AdminProvider({ children }) {
     showToast,
     addProduct,
     updateProduct,
+    toggleProductStatus,
     deleteProduct,
     addCategory,
     updateCategory,

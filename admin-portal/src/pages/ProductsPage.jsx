@@ -1,5 +1,15 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, Search, Pencil, Trash2, Upload, Apple, RefreshCw } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  Upload,
+  Apple,
+  RefreshCw,
+  Power,
+  Leaf,
+} from 'lucide-react';
 import StatusBadge from '../components/common/StatusBadge';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
@@ -9,6 +19,7 @@ import { useAdmin } from '../context/AdminContext';
 import {
   PRODUCT_UNITS,
   BACKEND_PRODUCT_CATEGORIES,
+  deriveProductGroup,
   validateProductForm,
 } from '../services/productService.js';
 
@@ -25,6 +36,7 @@ const PRESET_PRODUCE_IMAGES = [
 
 const EMPTY_FORM = {
   name: '',
+  variety: '',
   category: 'Fruits',
   subcategory: 'Fresh Fruits',
   group: 'Fruits',
@@ -33,6 +45,7 @@ const EMPTY_FORM = {
   price: '',
   unit: 'kg',
   stock: '50',
+  isActive: true,
   availability: 'In Stock',
   image: '/assets/fruits/apples.png',
   imageUrl: undefined,
@@ -43,12 +56,14 @@ const EMPTY_FORM = {
 export default function ProductsPage() {
   const {
     products,
+    productsReadOnly,
     domainStatus,
     catalogLoading,
     catalogError,
     refreshBackendData,
     addProduct,
     updateProduct,
+    toggleProductStatus,
     deleteProduct,
   } = useAdmin();
   const productsStatus = domainStatus.products;
@@ -84,7 +99,7 @@ export default function ProductsPage() {
       if (categoryFilter !== 'All' && p.category !== categoryFilter) return false;
       if (statusFilter !== 'All' && p.availability !== statusFilter) return false;
       if (q) {
-        const hay = `${p.id} ${p.name} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase();
+        const hay = `${p.id} ${p.name} ${p.variety || ''} ${p.originRegion || ''} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -96,6 +111,7 @@ export default function ProductsPage() {
   const pagedItems = filteredProducts.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const openAddModal = () => {
+    if (productsReadOnly) return;
     setEditingId(null);
     setForm(EMPTY_FORM);
     setErrors({});
@@ -104,17 +120,20 @@ export default function ProductsPage() {
   };
 
   const openEditModal = (product) => {
+    if (productsReadOnly) return;
     setEditingId(product.id);
     setForm({
       name: product.name,
+      variety: product.variety || '',
       category: product.category || 'Fruits',
       subcategory: product.subcategory || 'Fresh Fruits',
-      group: product.group || (product.category === 'Vegetables' ? 'Vegetables' : 'Fruits'),
+      group: product.group || deriveProductGroup(product.category, product.subcategory),
       description: product.description || '',
       originalPrice: String(product.originalPrice ?? product.price),
       price: String(product.price),
       unit: product.unit || 'kg',
       stock: String(product.stock ?? 0),
+      isActive: product.isActive !== false,
       availability: product.availability || 'In Stock',
       image: product.image || '/assets/fruits/apples.png',
       imageUrl: product.imageUrl || undefined,
@@ -146,13 +165,13 @@ export default function ProductsPage() {
     setForm((prev) => ({
       ...prev,
       category: catName,
-      group: catName === 'Vegetables' ? 'Vegetables' : 'Fruits',
+      group: deriveProductGroup(catName, prev.subcategory),
       subcategory:
         catName === 'Vegetables'
           ? 'Fresh Vegetables'
           : catName === 'Dry Fruits'
             ? 'Dry Fruits'
-            : catName === 'Fruit Combos' || catName === 'Combos'
+            : catName === 'Combos' || catName === 'Fruit Combos'
               ? 'Family Combos'
               : 'Fresh Fruits',
     }));
@@ -160,7 +179,7 @@ export default function ProductsPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const check = validateProductForm(form);
+    const check = validateProductForm(form, products, editingId);
     setErrors(check.errors);
     if (!check.isValid) return;
 
@@ -191,9 +210,11 @@ export default function ProductsPage() {
               Produce Catalog {productsReady ? `(${filteredProducts.length})` : ''}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {productsReady
-                ? 'Synced with Fresh.in Backend API • Updates reflect on Customer Portal'
-                : 'Backend Products API integration is pending'}
+              {productsReady && productsReadOnly
+                ? `Shared canonical catalog (${products.length} Customer Portal SKUs • read-only until backend API connects)`
+                : productsReady
+                  ? 'Synced with Fresh.in Backend API • Updates reflect on Customer Portal'
+                  : 'Backend Products API integration is pending'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -210,7 +231,12 @@ export default function ProductsPage() {
             <button
               type="button"
               onClick={openAddModal}
-              disabled={!productsReady}
+              disabled={!productsReady || productsReadOnly}
+              title={
+                productsReadOnly
+                  ? 'Connect backend Products API to add new products'
+                  : 'Add New Product'
+              }
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b7a22] hover:bg-[#145d1a] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition-colors"
             >
               <Plus className="w-4 h-4" />
@@ -219,7 +245,7 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {/* Filters Row (only shown when live catalog loaded) */}
+        {/* Filters Row (shown when catalog is loaded) */}
         {productsReady && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="relative">
@@ -244,9 +270,11 @@ export default function ProductsPage() {
               }}
               className="px-3 py-2 rounded-xl text-sm bg-[#f8fcf6] dark:bg-[#19281d] border border-[#dce8da] dark:border-[#273d2c]"
             >
-              <option value="All">All Groups (Fruits & Veg)</option>
+              <option value="All">All Groups</option>
               <option value="Fruits">Fruits</option>
               <option value="Vegetables">Vegetables</option>
+              <option value="Dry Fruits">Dry Fruits</option>
+              <option value="Combos">Combos</option>
             </select>
 
             <select
@@ -275,12 +303,24 @@ export default function ProductsPage() {
             >
               <option value="All">All Availability</option>
               <option value="In Stock">In Stock</option>
+              <option value="Seasonal">Seasonal</option>
+              <option value="Limited">Limited</option>
               <option value="Low Stock">Low Stock</option>
               <option value="Out of Stock">Out of Stock</option>
+              <option value="Deactivated">Deactivated</option>
             </select>
           </div>
         )}
       </div>
+
+      {productsReady && productsReadOnly && (
+        <StateBanner
+          type="unavailable"
+          title="Read-Only Canonical Catalog • Backend Products API Pending"
+          message={`Showing all ${products.length} verified produce items from the shared Customer Portal catalog. Add Product, Edit, Price Update, Stock Update, Delete, and Activate/Deactivate controls require backend Products API integration so both portals stay synchronized on a single database.`}
+          onRetry={refreshBackendData}
+        />
+      )}
 
       {/* Loading / Error / Pending / Empty / Table */}
       {productsStatus.status === 'loading' ? (
@@ -333,16 +373,32 @@ export default function ProductsPage() {
                     <tr key={product.id} className="hover:bg-[#f9fcf8] dark:hover:bg-[#18291c]">
                       <td className="py-3 pr-4">
                         <div className="flex items-center gap-3 min-w-[220px]">
-                          <img
-                            src={product.image}
-                            alt={product.name}
-                            className="w-11 h-11 rounded-xl object-contain bg-[#f8fcf6] dark:bg-[#101c13] p-1 border border-[#e3eee0] dark:border-[#263c2b] shrink-0"
-                          />
+                          {product.image ? (
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              className="w-11 h-11 rounded-xl object-contain bg-[#f8fcf6] dark:bg-[#101c13] p-1 border border-[#e3eee0] dark:border-[#263c2b] shrink-0"
+                            />
+                          ) : (
+                            <div
+                              aria-label={`${product.name} produce badge`}
+                              className="w-11 h-11 rounded-xl bg-[#eaf5e6] dark:bg-[#182c1d] border border-[#cde3c7] dark:border-[#263c2b] shrink-0 flex items-center justify-center text-[#1b7a22] dark:text-[#d2fb64]"
+                            >
+                              <Leaf className="w-5 h-5" />
+                            </div>
+                          )}
                           <div className="min-w-0">
-                            <p className="font-bold text-[#0d3c0e] dark:text-white truncate">{product.name}</p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
-                              <span className="font-bold text-[#1b7a22] dark:text-[#d2fb64]">ID: {product.id}</span> •{' '}
-                              {product.description}
+                            <p className="font-bold text-[#0d3c0e] dark:text-white truncate">
+                              {product.name}
+                              {product.variety && (
+                                <span className="ml-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                  ({product.variety})
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
+                              <span className="font-bold text-[#1b7a22] dark:text-[#d2fb64]">ID: {product.id}</span>
+                              {product.originRegion ? ` • ${product.originRegion}` : ''} • {product.description}
                             </p>
                           </div>
                         </div>
@@ -360,25 +416,57 @@ export default function ProductsPage() {
                         )}
                       </td>
                       <td className="py-3 pr-4 capitalize text-xs font-semibold">{product.unit}</td>
-                      <td className="py-3 pr-4 font-bold">{product.stock}</td>
+                      <td className="py-3 pr-4 whitespace-nowrap">
+                        {product.stock === null || product.stock === undefined ? (
+                          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            API pending
+                          </span>
+                        ) : (
+                          <span className="font-bold">{product.stock}</span>
+                        )}
+                      </td>
                       <td className="py-3 pr-4">
                         <StatusBadge status={product.availability} />
                       </td>
                       <td className="py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
+                            disabled={productsReadOnly}
+                            title={
+                              productsReadOnly
+                                ? 'Requires backend Products API'
+                                : product.isActive
+                                  ? 'Deactivate product'
+                                  : 'Activate product'
+                            }
+                            onClick={() => toggleProductStatus(product.id, !product.isActive)}
+                            aria-label={`${product.isActive ? 'Deactivate' : 'Activate'} ${product.name} (${product.id})`}
+                            className={`p-2 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                              product.isActive
+                                ? 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                                : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                            }`}
+                          >
+                            <Power className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={productsReadOnly}
+                            title={productsReadOnly ? 'Requires backend Products API' : `Edit ${product.name}`}
                             onClick={() => openEditModal(product)}
                             aria-label={`Edit ${product.name} (${product.id})`}
-                            className="p-2 rounded-lg text-[#1b7a22] dark:text-[#d2fb64] hover:bg-[#eaf5e6] dark:hover:bg-[#1d3122]"
+                            className="p-2 rounded-lg text-[#1b7a22] dark:text-[#d2fb64] hover:bg-[#eaf5e6] dark:hover:bg-[#1d3122] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
+                            disabled={productsReadOnly}
+                            title={productsReadOnly ? 'Requires backend Products API' : `Delete ${product.name}`}
                             onClick={() => setDeleteTarget(product)}
                             aria-label={`Delete ${product.name} (${product.id})`}
-                            className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                            className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -574,6 +662,16 @@ export default function ProductsPage() {
             />
             {errors.description && <p className="text-xs text-rose-600 mt-1">{errors.description}</p>}
           </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.isActive)}
+              onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))}
+              className="rounded border-[#dce8da] text-[#1b7a22] focus:ring-[#1b7a22]"
+            />
+            Active in Customer Portal catalog
+          </label>
 
           <div className="flex justify-end gap-2.5 pt-2">
             <button

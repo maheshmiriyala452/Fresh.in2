@@ -140,25 +140,29 @@ export function resolveProductsForLocation(
   { includeUnavailable = false } = {}
 ) {
   const mapped = deduplicateProducts(products).map((product) => {
+    const isActive = product.isActive !== false;
+
     if (product.marketListings && typeof product.marketListings === 'object') {
       const listing = product.marketListings[locationId];
       if (!listing) {
         return {
           ...product,
+          isActive,
           locationId,
           isAvailableInLocation: false,
-          availability: 'Unavailable',
+          availability: isActive ? 'Unavailable' : 'Deactivated',
         };
       }
 
       return {
         ...product,
+        isActive,
         locationId,
-        isAvailableInLocation: Boolean(listing.available),
+        isAvailableInLocation: isActive && Boolean(listing.available),
         price: listing.price || product.price,
         originalPrice:
           listing.originalPrice !== undefined ? listing.originalPrice : product.originalPrice,
-        availability: listing.availability || product.availability,
+        availability: !isActive ? 'Deactivated' : listing.availability || product.availability,
         supplier: listing.supplier,
         marketName: listing.market,
       };
@@ -169,15 +173,20 @@ export function resolveProductsForLocation(
 
     return {
       ...product,
+      isActive,
       locationId,
       isAvailableInLocation:
-        locationConfirmed && product.available !== false && product.availability !== 'Unavailable',
+        isActive &&
+        locationConfirmed &&
+        product.available !== false &&
+        product.availability !== 'Unavailable',
+      availability: !isActive ? 'Deactivated' : product.availability,
       supplier: product.supplier || 'Fresh.in Partner Farm',
       marketName: product.marketName || 'Regional Distribution Hub',
     };
   });
 
-  return includeUnavailable ? mapped : mapped.filter((p) => p.isAvailableInLocation);
+  return includeUnavailable ? mapped : mapped.filter((p) => p.isAvailableInLocation && p.isActive !== false);
 }
 
 export const FEATURED_FRUITS = ALL_PRODUCTS.filter((p) => p.isFeatured);
