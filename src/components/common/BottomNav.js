@@ -55,7 +55,7 @@ export default function BottomNav({
                   size={24}
                   color="#ffffff"
                 />
-                {tab.badge && tab.badge > 0 ? (
+                {Boolean(tab.badge && tab.badge > 0) ? (
                   <View style={styles.cartBadge}>
                     <Text style={styles.cartBadgeText}>{tab.badge}</Text>
                   </View>

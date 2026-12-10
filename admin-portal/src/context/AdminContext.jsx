@@ -590,11 +590,23 @@ export function AdminProvider({ children }) {
         code: String(couponData.code).trim().toUpperCase(),
         discountValue: Number(couponData.discountValue),
         minOrderValue: Number(couponData.minOrderValue),
+        maxDiscount:
+          couponData.maxDiscount !== '' &&
+          couponData.maxDiscount !== undefined &&
+          couponData.maxDiscount !== null
+            ? Number(couponData.maxDiscount)
+            : couponData.discountType === 'fixed'
+              ? Number(couponData.discountValue)
+              : null,
+        startDate: couponData.startDate || null,
+        expiryDate: couponData.expiryDate,
         usageLimit: Number(couponData.usageLimit),
+        active: Boolean(couponData.active),
+        status: couponData.active ? 'Active' : 'Inactive',
       };
       assertBackendAction(
         await couponService.saveCoupon(normalized),
-        'Coupons API integration is pending.'
+        'Coupons API integration is pending. Coupons cannot be saved without backend verification.'
       );
       await loadLiveBackendData();
       showToast(`Saved coupon ${normalized.code}`);

@@ -10,6 +10,8 @@ import {
   Image,
   Switch,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +23,8 @@ import { useTheme } from '../context/ThemeContext';
 import ProduceVisualCard from '../components/cards/ProduceVisualCard';
 import {
   validateDeliveryAddress,
+  sanitizePinCodeInput,
+  assessMarketAddressCompatibility,
   detectCurrentLocationAsync,
 } from '../services/checkoutService';
 import {
@@ -119,6 +123,28 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
   const [addressErrors, setAddressErrors] = useState({});
   const [detectingAddrGps, setDetectingAddrGps] = useState(false);
   const [addrGpsNote, setAddrGpsNote] = useState(null);
+
+  const updateAddressField = (key, value) => {
+    setAddressForm((a) => ({ ...a, [key]: value }));
+    if (addressErrors[key]) {
+      setAddressErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
+  const addressCompatibility = useMemo(
+    () =>
+      assessMarketAddressCompatibility({
+        address: addressForm,
+        selectedLocation,
+        availableLocations,
+        backendConnected: Boolean(catalogMeta?.backendConnected),
+      }),
+    [addressForm, selectedLocation, availableLocations, catalogMeta?.backendConnected]
+  );
 
   // Payment Preference inline editor
   const [paymentMethod, setPaymentMethod] = useState(profile.preferredPaymentMethod || 'UPI');
@@ -1409,7 +1435,11 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
         animationType="fade"
         onRequestClose={() => setAuthModalVisible(false)}
       >
-        <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
           <View
             style={[
               styles.modalCard,
@@ -1483,7 +1513,11 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
               </View>
             ) : null}
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {authMode === 'register' ? (
                 <>
                   <View style={styles.inputGroup}>
@@ -1612,8 +1646,9 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                 </Text>
               </TouchableOpacity>
             </View>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Edit Profile Modal */}
@@ -1623,7 +1658,11 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
         animationType="fade"
         onRequestClose={() => setEditModalVisible(false)}
       >
-        <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
           <View
             style={[
               styles.modalCard,
@@ -1718,8 +1757,9 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                 <Text style={styles.saveModalBtnText}>Save Changes</Text>
               </TouchableOpacity>
             </View>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Add / Edit Delivery Address Modal (with GPS Auto-Fill & Retry) */}
@@ -1729,13 +1769,17 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
         animationType="fade"
         onRequestClose={() => setAddressModalVisible(false)}
       >
-        <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: colors.cardBg, borderWidth: isDark ? 1 : 0, borderColor: colors.border },
-            ]}
-          >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalBackdrop, { backgroundColor: colors.modalBackdrop }]}>
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: colors.cardBg, borderWidth: isDark ? 1 : 0, borderColor: colors.border },
+              ]}
+            >
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.textHeading }]}>
                 {addressForm.id ? 'Edit Delivery Address' : 'Add Delivery Address'}
@@ -1806,7 +1850,11 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
               </View>
             ) : null}
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               <View style={styles.paymentRow}>
                 {['Home', 'Work', 'Other'].map((lbl) => (
                   <TouchableOpacity
@@ -1841,7 +1889,7 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                   placeholder="Recipient full name"
                   placeholderTextColor={colors.textMuted}
                   value={addressForm.fullName}
-                  onChangeText={(v) => setAddressForm((a) => ({ ...a, fullName: v }))}
+                  onChangeText={(v) => updateAddressField('fullName', v)}
                 />
                 {addressErrors.fullName ? (
                   <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.fullName}</Text>
@@ -1862,7 +1910,7 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                   maxLength={10}
                   value={addressForm.mobileNumber}
                   onChangeText={(v) =>
-                    setAddressForm((a) => ({ ...a, mobileNumber: v.replace(/[^\d]/g, '') }))
+                    updateAddressField('mobileNumber', v.replace(/[^\d]/g, ''))
                   }
                 />
                 {addressErrors.mobileNumber ? (
@@ -1882,7 +1930,7 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                     placeholder="Flat / House No."
                     placeholderTextColor={colors.textMuted}
                     value={addressForm.houseNo}
-                    onChangeText={(v) => setAddressForm((a) => ({ ...a, houseNo: v }))}
+                    onChangeText={(v) => updateAddressField('houseNo', v)}
                   />
                   {addressErrors.houseNo ? (
                     <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.houseNo}</Text>
@@ -1901,12 +1949,15 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                     keyboardType="number-pad"
                     maxLength={6}
                     value={addressForm.pinCode}
-                    onChangeText={(v) =>
-                      setAddressForm((a) => ({ ...a, pinCode: v.replace(/[^\d]/g, '') }))
-                    }
+                    onChangeText={(v) => updateAddressField('pinCode', sanitizePinCodeInput(v))}
+                    accessibilityLabel="Saved Address PIN Code"
                   />
                   {addressErrors.pinCode ? (
                     <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.pinCode}</Text>
+                  ) : /^\d{6}$/.test(String(addressForm.pinCode || '').trim()) ? (
+                    <Text style={[styles.pinFormatHint, { color: colors.textSecondary }]}>
+                      6-digit format valid • Serviceability unverified
+                    </Text>
                   ) : null}
                 </View>
               </View>
@@ -1922,7 +1973,7 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                   placeholder="Road / Colony / Landmark"
                   placeholderTextColor={colors.textMuted}
                   value={addressForm.streetArea}
-                  onChangeText={(v) => setAddressForm((a) => ({ ...a, streetArea: v }))}
+                  onChangeText={(v) => updateAddressField('streetArea', v)}
                 />
                 {addressErrors.streetArea ? (
                   <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.streetArea}</Text>
@@ -1941,7 +1992,7 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                     placeholder="Address city"
                     placeholderTextColor={colors.textMuted}
                     value={addressForm.city}
-                    onChangeText={(v) => setAddressForm((a) => ({ ...a, city: v }))}
+                    onChangeText={(v) => updateAddressField('city', v)}
                   />
                   {addressErrors.city ? (
                     <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.city}</Text>
@@ -1958,12 +2009,38 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                     placeholder="Address state"
                     placeholderTextColor={colors.textMuted}
                     value={addressForm.state}
-                    onChangeText={(v) => setAddressForm((a) => ({ ...a, state: v }))}
+                    onChangeText={(v) => updateAddressField('state', v)}
                   />
                   {addressErrors.state ? (
                     <Text style={[styles.errorText, { color: colors.dangerText }]}>{addressErrors.state}</Text>
                   ) : null}
                 </View>
+              </View>
+
+              {/* Market Alignment Indicator */}
+              <View
+                style={[
+                  styles.inlineAlert,
+                  addressCompatibility.status === 'mismatch'
+                    ? { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }
+                    : { backgroundColor: colors.brandTint, borderColor: colors.border },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '800',
+                    color:
+                      addressCompatibility.status === 'mismatch'
+                        ? colors.warningText
+                        : colors.textHeading,
+                  }}
+                >
+                  {addressCompatibility.badgeText}
+                </Text>
+                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                  {addressCompatibility.message}
+                </Text>
               </View>
             </ScrollView>
 
@@ -1985,8 +2062,9 @@ export default function ProfileScreen({ onNavigateTab, onNotify }) {
                 <Text style={styles.saveModalBtnText}>Save Address</Text>
               </TouchableOpacity>
             </View>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -2863,5 +2941,10 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '700',
+  },
+  pinFormatHint: {
+    fontSize: 10.5,
+    marginTop: 4,
+    fontWeight: '600',
   },
 });

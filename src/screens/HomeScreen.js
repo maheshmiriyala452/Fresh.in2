@@ -4,15 +4,17 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  SafeAreaView,
   StatusBar,
   Platform,
   TouchableOpacity,
   ActivityIndicator,
   useWindowDimensions,
   Linking,
+  BackHandler,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Header from '../components/common/Header';
+import NotificationPanel from '../components/common/NotificationPanel';
 import SearchBar from '../components/common/SearchBar';
 import Sidebar from '../components/common/Sidebar';
 import SectionHeader from '../components/common/SectionHeader';
@@ -73,6 +75,9 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState('');
   const [locationModalVisible, setLocationModalVisible] = useState(false);
+  const [notificationPanelOpen, setNotificationPanelOpen] = useState(false);
+  const [headerOffsetTop, setHeaderOffsetTop] = useState(74);
+  const [notifications] = useState([]);
   const [detailProduct, setDetailProduct] = useState(null);
   const [resetLinkToken, setResetLinkToken] = useState(null);
   const [forgotBanner, setForgotBanner] = useState(null);
@@ -80,6 +85,7 @@ export default function HomeScreen() {
 
   const navigateToTab = useCallback(
     (targetRoute, options = {}) => {
+      setNotificationPanelOpen(false);
       const hasToken =
         options.hasResetToken !== undefined ? options.hasResetToken : Boolean(resetLinkToken);
       const decision = resolveNavigationWithAuthGuard({
@@ -199,6 +205,60 @@ export default function HomeScreen() {
       if (sub && typeof sub.remove === 'function') sub.remove();
     };
   }, [applyDeepLinkIntent]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (notificationPanelOpen) {
+        setNotificationPanelOpen(false);
+        return true;
+      }
+      if (detailProduct) {
+        setDetailProduct(null);
+        return true;
+      }
+      if (locationModalVisible) {
+        setLocationModalVisible(false);
+        return true;
+      }
+      if (activeTab === 'Payment') {
+        navigateToTab('Checkout');
+        return true;
+      }
+      if (activeTab === 'Checkout') {
+        navigateToTab('Cart');
+        return true;
+      }
+      if (['ForgotPassword', 'ResetPassword', 'ChangePassword', 'Register'].includes(activeTab)) {
+        setResetLinkToken(null);
+        navigateToTab('Login');
+        return true;
+      }
+      if (activeTab === 'Login') {
+        navigateToTab('Profile');
+        return true;
+      }
+      if (activeTab !== 'Home') {
+        navigateToTab('Home');
+        return true;
+      }
+      if (selectedCategory !== '1' || searchQuery.trim().length > 0) {
+        setSelectedCategory('1');
+        setSearchQuery('');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    notificationPanelOpen,
+    detailProduct,
+    locationModalVisible,
+    activeTab,
+    selectedCategory,
+    searchQuery,
+    navigateToTab,
+  ]);
 
   // Compute responsive card width for carousels and filtered grids
   const sidebarWidth = windowWidth < 430 ? 78 : 90;
@@ -585,23 +645,52 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={['top', 'left', 'right', 'bottom']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+    >
       <StatusBar
         barStyle={isDark ? 'light-content' : 'dark-content'}
         backgroundColor={colors.background}
       />
 
       {/* 1. Top Header */}
-      <Header
-        cartCount={totalItems}
-        locationLabel={selectedLocation.label}
-        onMenuPress={() => setActiveTab('Explore')}
-        onLocationPress={() => setLocationModalVisible(true)}
-        onNotificationPress={() => {
-          setActiveTab('Home');
-          handleCategorySelect('15');
+      <View
+        onLayout={(e) => {
+          const bottom = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+          if (bottom > 0 && bottom !== headerOffsetTop) {
+            setHeaderOffsetTop(bottom);
+          }
         }}
-        onCartPress={() => setActiveTab('Cart')}
+      >
+        <Header
+          cartCount={totalItems}
+          unreadCount={notifications.length}
+          notificationOpen={notificationPanelOpen}
+          locationLabel={selectedLocation.label}
+          onMenuPress={() => {
+            setNotificationPanelOpen(false);
+            setActiveTab('Explore');
+          }}
+          onLocationPress={() => {
+            setNotificationPanelOpen(false);
+            setLocationModalVisible(true);
+          }}
+          onNotificationPress={() => setNotificationPanelOpen((prev) => !prev)}
+          onCartPress={() => {
+            setNotificationPanelOpen(false);
+            setActiveTab('Cart');
+          }}
+        />
+      </View>
+
+      {/* Responsive Notification Panel */}
+      <NotificationPanel
+        visible={notificationPanelOpen}
+        notifications={notifications}
+        backendConnected={Boolean(catalogMeta?.backendConnected)}
+        topOffset={headerOffsetTop}
+        onClose={() => setNotificationPanelOpen(false)}
       />
 
       {/* Toast Notification */}
@@ -687,7 +776,6 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
     overflow: 'hidden',
     backgroundColor: '#ffffff',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
   mainContainer: {
     flex: 1,

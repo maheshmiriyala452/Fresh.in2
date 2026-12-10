@@ -73,16 +73,24 @@ export default function SettingsPage() {
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
-    await saveAdminProfile(profileForm);
+    try {
+      await saveAdminProfile(profileForm);
+    } catch {
+      // Honest backend-pending toast surfaced by AdminContext
+    }
   };
 
   const handleStoreSave = async (e) => {
     e.preventDefault();
-    await saveStoreSettings({
-      ...storeForm,
-      freeDeliveryThreshold: Number(storeForm.freeDeliveryThreshold || 499),
-      standardDeliveryFee: Number(storeForm.standardDeliveryFee || 30),
-    });
+    try {
+      await saveStoreSettings({
+        ...storeForm,
+        freeDeliveryThreshold: Number(storeForm.freeDeliveryThreshold || 499),
+        standardDeliveryFee: Number(storeForm.standardDeliveryFee || 30),
+      });
+    } catch {
+      // Honest backend-pending toast surfaced by AdminContext
+    }
   };
 
   const handlePasswordSubmit = async (e) => {
@@ -91,19 +99,30 @@ export default function SettingsPage() {
     setPasswordErrors(check.errors);
     if (!check.isValid) return;
 
-    await settingsService.changePassword(passwordForm);
+    const res = await settingsService.changePassword(passwordForm);
+    if (!res?.ok) {
+      setPasswordNotice(
+        res?.error ||
+          'Backend password update endpoint is pending integration. No password was changed.'
+      );
+      showToast('Backend API required to update password', 'info');
+      return;
+    }
     setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-    setPasswordNotice(
-      'Password update request validated cleanly. Backend password reset endpoint will process updates once integrated.'
-    );
-    showToast('Password validation checked (awaiting backend API)');
+    setPasswordNotice('Admin password updated successfully.');
+    showToast('Password updated successfully');
   };
 
   const toggleMarketHub = async (marketId) => {
+    if (!storeSettings?.markets) return;
     const nextMarkets = storeSettings.markets.map((m) =>
       m.id === marketId ? { ...m, active: !m.active } : m
     );
-    await saveStoreSettings({ markets: nextMarkets });
+    try {
+      await saveStoreSettings({ markets: nextMarkets });
+    } catch {
+      // Honest backend-pending toast surfaced by AdminContext
+    }
   };
 
   return (

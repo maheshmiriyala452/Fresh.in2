@@ -9,6 +9,8 @@ import {
   Image,
   ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +23,8 @@ import {
   AVAILABLE_COUPONS,
   resolveCartItemsWithCatalog,
   validateDeliveryAddress,
+  sanitizePinCodeInput,
+  assessMarketAddressCompatibility,
   validateCouponCode,
   calculateCheckoutSummary,
   detectCurrentLocationAsync,
@@ -37,8 +41,8 @@ export default function CheckoutScreen({
   const isWideLayout = windowWidth >= 760;
   const { colors, isDark } = useTheme();
 
-  const { cartItems, totalItems, clearCart } = useCart();
-  const { selectedLocation, getProductById, catalogMeta, setLocationById } = useCatalog();
+  const { cartItems, totalItems } = useCart();
+  const { selectedLocation, availableLocations, getProductById, catalogMeta, setLocationById } = useCatalog();
   const {
     profile,
     addresses,
@@ -101,6 +105,17 @@ export default function CheckoutScreen({
         appliedCouponCode,
       }),
     [resolvedCartItems, appliedCouponCode]
+  );
+
+  const marketCompatibility = useMemo(
+    () =>
+      assessMarketAddressCompatibility({
+        address,
+        selectedLocation,
+        availableLocations,
+        backendConnected: Boolean(catalogMeta?.backendConnected),
+      }),
+    [address, selectedLocation, availableLocations, catalogMeta?.backendConnected]
   );
 
   const updateField = (key, value) => {
@@ -501,9 +516,16 @@ export default function CheckoutScreen({
               keyboardType="number-pad"
               maxLength={6}
               value={address.pinCode}
-              onChangeText={(v) => updateField('pinCode', v.replace(/[^\d]/g, ''))}
+              onChangeText={(v) => updateField('pinCode', sanitizePinCodeInput(v))}
+              accessibilityLabel="Delivery PIN Code"
             />
-            {fieldErrors.pinCode ? <Text style={[styles.errorText, { color: colors.dangerText }]}>{fieldErrors.pinCode}</Text> : null}
+            {fieldErrors.pinCode ? (
+              <Text style={[styles.errorText, { color: colors.dangerText }]}>{fieldErrors.pinCode}</Text>
+            ) : /^\d{6}$/.test(String(address.pinCode || '').trim()) ? (
+              <Text style={[styles.pinFormatHint, { color: colors.textSecondary }]}>
+                6-digit format valid • Serviceability requires backend verification
+              </Text>
+            ) : null}
           </View>
         </View>
 
@@ -574,6 +596,76 @@ export default function CheckoutScreen({
             value={address.instructions}
             onChangeText={(v) => updateField('instructions', v)}
           />
+        </View>
+
+        {/* Market vs Address Alignment Indicator */}
+        <View
+          style={[
+            styles.compatBanner,
+            marketCompatibility.status === 'mismatch'
+              ? { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }
+              : marketCompatibility.status === 'aligned'
+                ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                : { backgroundColor: colors.brandTint, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.compatTopRow}>
+            <Ionicons
+              name={
+                marketCompatibility.status === 'mismatch'
+                  ? 'warning-outline'
+                  : marketCompatibility.status === 'aligned'
+                    ? 'checkmark-circle-outline'
+                    : 'information-circle-outline'
+              }
+              size={17}
+              color={
+                marketCompatibility.status === 'mismatch'
+                  ? colors.warningText
+                  : marketCompatibility.status === 'aligned'
+                    ? colors.successText
+                    : colors.primaryMedium
+              }
+              style={styles.modeIcon}
+            />
+            <View style={styles.compatTextCol}>
+              <Text
+                style={[
+                  styles.compatTitle,
+                  {
+                    color:
+                      marketCompatibility.status === 'mismatch'
+                        ? colors.warningText
+                        : marketCompatibility.status === 'aligned'
+                          ? colors.successText
+                          : colors.textHeading,
+                  },
+                ]}
+              >
+                {marketCompatibility.badgeText}
+              </Text>
+              <Text style={[styles.compatDesc, { color: colors.textSecondary }]}>
+                {marketCompatibility.message}
+              </Text>
+              {marketCompatibility.status === 'mismatch' &&
+              marketCompatibility.matchedMarket?.id ? (
+                <TouchableOpacity
+                  style={[styles.switchMarketBtn, { backgroundColor: '#1c5228' }]}
+                  onPress={() => {
+                    setLocationById(marketCompatibility.matchedMarket.id);
+                    if (onNotify) {
+                      onNotify(`Market switched to ${marketCompatibility.matchedMarket.label}`);
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.switchMarketBtnText}>
+                    Switch to {marketCompatibility.matchedMarket.city} Market
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
     </View>
@@ -795,10 +887,15 @@ export default function CheckoutScreen({
         </View>
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, isWideLayout && styles.scrollContentWide]}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.scrollContent, isWideLayout && styles.scrollContentWide]}
+        >
         {isWideLayout ? (
           <View style={styles.wideColumns}>
             <View style={styles.leftColumn}>
@@ -814,7 +911,8 @@ export default function CheckoutScreen({
             {renderOrderSummarySection()}
           </>
         )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Prepared Payment Flow Modal (No Real Gateway Integration in This Phase) */}
       <Modal
@@ -902,9 +1000,21 @@ export default function CheckoutScreen({
                 <Text style={[styles.modalSecondaryText, { color: colors.textHeading }]}>Edit Checkout</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.modalPrimaryBtn}
+                style={[
+                  styles.modalPrimaryBtn,
+                  !catalogMeta.backendConnected && { backgroundColor: '#4b5563' },
+                ]}
                 disabled={savingOrder}
                 onPress={async () => {
+                  if (!catalogMeta.backendConnected) {
+                    setPaymentReadyModal(false);
+                    if (onNotify) {
+                      onNotify(
+                        'Frontend checkout preview verified. Order placement requires backend API integration.'
+                      );
+                    }
+                    return;
+                  }
                   try {
                     setSavingOrder(true);
                     await saveAddress({ ...address, label: 'Delivery', isDefault: addresses.length === 0 });
@@ -927,18 +1037,11 @@ export default function CheckoutScreen({
                       totalPayable: summary.finalPayable,
                       paymentMethod: selectedPaymentPreview,
                     });
-                    if (selectedPaymentPreview === 'Cash on Delivery') {
-                      clearCart();
-                    }
                     setPaymentReadyModal(false);
                     if (onNotify) {
-                      onNotify(
-                        selectedPaymentPreview === 'Cash on Delivery'
-                          ? 'COD order confirmed in My Orders'
-                          : 'Order summary & address saved to Profile'
-                      );
+                      onNotify('Order summary & address saved to Profile');
                     }
-                    if (selectedPaymentPreview === 'Cash on Delivery' && onOrderPlaced) {
+                    if (onOrderPlaced) {
                       onOrderPlaced();
                     } else if (onBackToCart) {
                       onBackToCart();
@@ -954,9 +1057,9 @@ export default function CheckoutScreen({
                 <Text style={styles.modalPrimaryText}>
                   {savingOrder
                     ? 'Saving...'
-                    : selectedPaymentPreview === 'Cash on Delivery'
-                      ? 'Confirm COD Order'
-                      : 'Save Order Summary'}
+                    : catalogMeta.backendConnected
+                      ? 'Save Order Draft'
+                      : 'OK (Backend Pending)'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1155,6 +1258,45 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   gpsRetryText: {
+    color: '#ffffff',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  pinFormatHint: {
+    fontSize: 10.5,
+    marginTop: 4,
+    fontWeight: '600',
+  },
+  compatBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginTop: 4,
+  },
+  compatTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  compatTextCol: {
+    flex: 1,
+  },
+  compatTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  compatDesc: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  switchMarketBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  switchMarketBtnText: {
     color: '#ffffff',
     fontSize: 11.5,
     fontWeight: '700',

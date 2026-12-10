@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
 } from 'react-native';
@@ -176,6 +177,17 @@ export default function PaymentScreen({
     setPaymentState(PAYMENT_STATES.PROCESSING);
 
     if (method === PAYMENT_METHODS.COD) {
+      if (!activeSummary?.backendConnected && !gatewayReady) {
+        setPaymentFeedback({
+          message:
+            'Cash on Delivery order placement requires the backend order API to be connected. Your frontend selection is valid and no simulated order has been placed.',
+          pendingBackendIntegration: true,
+        });
+        setPaymentState(PAYMENT_STATES.PENDING);
+        if (onNotify) onNotify('Order placement requires backend integration');
+        return;
+      }
+
       setProcessingMessage('Confirming Cash on Delivery order with Fresh.in...');
       try {
         await finalizeVerifiedOrder({ method: PAYMENT_METHODS.COD });
@@ -823,18 +835,39 @@ export default function PaymentScreen({
             <View
               style={[
                 styles.sdkNoticeBox,
-                { backgroundColor: colors.successBg, borderColor: colors.successBorder },
+                activeSummary?.backendConnected || gatewayReady
+                  ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                  : { backgroundColor: colors.brandTint, borderColor: colors.border },
               ]}
             >
               <Ionicons
-                name="checkmark-circle-outline"
+                name={
+                  activeSummary?.backendConnected || gatewayReady
+                    ? 'checkmark-circle-outline'
+                    : 'information-circle-outline'
+                }
                 size={16}
-                color={colors.successText}
+                color={
+                  activeSummary?.backendConnected || gatewayReady
+                    ? colors.successText
+                    : colors.primaryMedium
+                }
                 style={styles.noticeIcon}
               />
-              <Text style={[styles.sdkNoticeText, { color: colors.successText }]}>
-                Available now: Confirms your Fresh.in order immediately in My Orders. Keep ₹
-                {finalPayable} ready upon doorstep delivery.
+              <Text
+                style={[
+                  styles.sdkNoticeText,
+                  {
+                    color:
+                      activeSummary?.backendConnected || gatewayReady
+                        ? colors.successText
+                        : colors.textSecondary,
+                  },
+                ]}
+              >
+                {activeSummary?.backendConnected || gatewayReady
+                  ? `Available now: Confirms your Fresh.in order immediately in My Orders. Keep ₹${finalPayable} ready upon doorstep delivery.`
+                  : `Frontend Selection Ready: Placing a Cash on Delivery order requires the backend Order API to confirm. Keep ₹${finalPayable} as your estimated payable.`}
               </Text>
             </View>
           </View>
@@ -1182,23 +1215,29 @@ export default function PaymentScreen({
         </View>
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, isWideLayout && styles.scrollContentWide]}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {isWideLayout ? (
-          <View style={styles.wideColumns}>
-            <View style={styles.leftColumn}>{renderActiveStatePanel()}</View>
-            <View style={styles.rightColumn}>{renderOrderSummaryCard()}</View>
-          </View>
-        ) : (
-          <>
-            {renderActiveStatePanel()}
-            <View style={styles.mobileSpacer} />
-            {renderOrderSummaryCard()}
-          </>
-        )}
-      </ScrollView>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.scrollContent, isWideLayout && styles.scrollContentWide]}
+        >
+          {isWideLayout ? (
+            <View style={styles.wideColumns}>
+              <View style={styles.leftColumn}>{renderActiveStatePanel()}</View>
+              <View style={styles.rightColumn}>{renderOrderSummaryCard()}</View>
+            </View>
+          ) : (
+            <>
+              {renderActiveStatePanel()}
+              <View style={styles.mobileSpacer} />
+              {renderOrderSummaryCard()}
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

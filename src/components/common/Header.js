@@ -5,6 +5,8 @@ import { useTheme } from '../../context/ThemeContext';
 
 export default function Header({
   cartCount = 0,
+  unreadCount = 0,
+  notificationOpen = false,
   locationLabel = 'Hyderabad, TS',
   onMenuPress,
   onLocationPress,
@@ -75,10 +77,27 @@ export default function Header({
 
       {/* Right Icons: Bell & Cart */}
       <View style={styles.rightIconsContainer}>
-        {/* Notification Bell */}
-        <TouchableOpacity style={[styles.iconButton, isCompact && styles.iconButtonCompact]} activeOpacity={0.7} onPress={onNotificationPress}>
-          <Ionicons name="notifications-outline" size={isCompact ? 22 : 25} color={colors.textPrimary} />
-          <View style={[styles.notificationDot, { backgroundColor: colors.badgeRed }]} />
+        {/* Notification Bell (only shows unread dot when genuine unread notifications exist) */}
+        <TouchableOpacity
+          style={[
+            styles.iconButton,
+            isCompact && styles.iconButtonCompact,
+            notificationOpen && { backgroundColor: colors.brandTint, borderRadius: 12 },
+          ]}
+          activeOpacity={0.7}
+          onPress={onNotificationPress}
+          accessibilityRole="button"
+          accessibilityLabel="Notifications"
+          accessibilityState={{ expanded: Boolean(notificationOpen) }}
+        >
+          <Ionicons
+            name={notificationOpen ? 'notifications' : 'notifications-outline'}
+            size={isCompact ? 22 : 25}
+            color={notificationOpen ? colors.primaryMedium : colors.textPrimary}
+          />
+          {unreadCount > 0 && (
+            <View style={[styles.notificationDot, { backgroundColor: colors.badgeRed }]} />
+          )}
         </TouchableOpacity>
 
         {/* Shopping Cart with Green Badge */}

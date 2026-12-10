@@ -48,6 +48,13 @@ export const AVAILABLE_COUPONS = [
 ];
 
 /**
+ * Keep only digits and limit PIN code input to 6 digits cleanly.
+ */
+export function sanitizePinCodeInput(rawPin) {
+  return String(rawPin || '').replace(/[^\d]/g, '').slice(0, 6);
+}
+
+/**
  * Validate manual delivery address fields and return field-level errors.
  */
 export function validateDeliveryAddress(address) {
@@ -58,7 +65,7 @@ export function validateDeliveryAddress(address) {
   const streetArea = String(address?.streetArea || '').trim();
   const city = String(address?.city || '').trim();
   const state = String(address?.state || '').trim();
-  const pinCode = String(address?.pinCode || '').trim();
+  const rawPin = String(address?.pinCode ?? '').trim();
 
   if (fullName.length < 2) {
     errors.fullName = 'Full name is required (min 2 characters).';
@@ -78,13 +85,105 @@ export function validateDeliveryAddress(address) {
   if (state.length < 2) {
     errors.state = 'State is required.';
   }
-  if (!/^\d{6}$/.test(pinCode)) {
-    errors.pinCode = 'Enter a valid 6-digit PIN code.';
+  if (!rawPin) {
+    errors.pinCode = 'PIN code is required (6 numeric digits).';
+  } else if (!/^\d{6}$/.test(rawPin)) {
+    errors.pinCode = 'Enter a valid 6-digit numeric PIN code.';
   }
 
   return {
     isValid: Object.keys(errors).length === 0,
     errors,
+  };
+}
+
+function normalizeCityToken(value) {
+  const clean = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, '')
+    .replace(/\s+/g, ' ');
+  if (clean === 'bangalore') return 'bengaluru';
+  if (clean === 'delhi') return 'new delhi';
+  return clean;
+}
+
+/**
+ * Compare customer address city/state/PIN format against selected catalog market
+ * without claiming backend PIN serviceability verification when offline.
+ */
+export function assessMarketAddressCompatibility({
+  address = {},
+  selectedLocation = null,
+  availableLocations = MARKET_HUB_COORDS,
+  backendConnected = false,
+} = {}) {
+  const cleanCity = String(address?.city || '').trim();
+  const cleanState = String(address?.state || '').trim();
+  const cleanPin = String(address?.pinCode || '').trim();
+  const cityToken = normalizeCityToken(cleanCity);
+  const marketCityToken = normalizeCityToken(selectedLocation?.city || '');
+
+  if (!cleanCity && !cleanState && !cleanPin) {
+    return {
+      status: 'checking',
+      matchedMarket: null,
+      badgeText: 'Checking delivery availability',
+      message: 'Enter your delivery city, state, and 6-digit PIN code to review market compatibility.',
+    };
+  }
+
+  const markets = Array.isArray(availableLocations) && availableLocations.length > 0
+    ? availableLocations
+    : MARKET_HUB_COORDS;
+
+  const matchedOtherMarket =
+    cityToken &&
+    markets.find(
+      (m) => m.id !== selectedLocation?.id && normalizeCityToken(m.city) === cityToken
+    );
+
+  const cityDiffers =
+    Boolean(cityToken) &&
+    Boolean(marketCityToken) &&
+    cityToken !== marketCityToken &&
+    !cityToken.includes(marketCityToken) &&
+    !marketCityToken.includes(cityToken);
+
+  if (matchedOtherMarket || cityDiffers) {
+    const targetLabel = selectedLocation?.label || selectedLocation?.city || 'Selected Market';
+    return {
+      status: 'mismatch',
+      matchedMarket: matchedOtherMarket || null,
+      badgeText: 'Address may not match the selected market',
+      message: `Entered city "${cleanCity || cleanState}" differs from your selected market "${targetLabel}". Switch markets to match or confirm actual serviceability once backend verification is connected.`,
+    };
+  }
+
+  if (!/^\d{6}$/.test(cleanPin)) {
+    return {
+      status: 'unverified',
+      matchedMarket: selectedLocation || null,
+      badgeText: 'Delivery availability could not be verified',
+      message:
+        'Enter a valid 6-digit PIN code. Live PIN delivery serviceability requires backend verification.',
+    };
+  }
+
+  if (backendConnected) {
+    return {
+      status: 'aligned',
+      matchedMarket: selectedLocation || null,
+      badgeText: 'Address available for the selected market',
+      message: `City aligns with ${selectedLocation?.label || 'selected market'} and 6-digit PIN format is valid. Final dispatch availability confirms on checkout submission.`,
+    };
+  }
+
+  return {
+    status: 'unverified',
+    matchedMarket: selectedLocation || null,
+    badgeText: 'Delivery availability could not be verified',
+    message: `City aligns with ${selectedLocation?.label || 'selected market'} and 6-digit PIN format is valid, but actual PIN serviceability is not verified without backend APIs.`,
   };
 }
 
